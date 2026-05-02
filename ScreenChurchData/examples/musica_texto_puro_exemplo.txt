@@ -1,0 +1,19 @@
+Título: Manhã de Exemplo
+Artista: Grupo Exemplo
+Autor: Autor Exemplo
+Tom: 
+BPM: 
+Anotação: Exemplo de música em texto puro, com letra inventada
+Copyright: Domínio público (texto criado para teste)
+
+A MANHÃ CHEGOU
+E A LUZ ENTROU
+
+CANTO COM ALEGRIA
+NESTE NOVO DIA
+
+TODA A IGREJA CANTA
+A MESMA CANÇÃO
+
+LINHA DE EXEMPLO UM
+LINHA DE EXEMPLO DOIS
