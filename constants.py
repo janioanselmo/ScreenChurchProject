@@ -49,7 +49,7 @@ MIN_PANEL_WIDTH = 160
 MIN_PANEL_HEIGHT = 120
 MAX_PANEL_WIDTH = 7680
 MAX_PANEL_HEIGHT = 4320
-PREVIEW_PANEL_MAX_WIDTH = 280
+PREVIEW_PANEL_MAX_WIDTH = 340
 PREVIEW_PANEL_MAX_HEIGHT = 360
 IMAGE_SLIDE_INTERVAL_MS = 8000
 DEFAULT_PANEL_COUNT = 1
@@ -70,22 +70,21 @@ MEDIA_FILE_FILTER = (
 )
 
 SHORTCUT_HELP_TEXT = (
-    "Atalhos: F5/F11 projeção | Ctrl+B Bíblia | Esc blackout | "
-    "Ctrl+Enter enviar parte selecionada | Ctrl+, layout | "
-    "Alt+1..9 selecionar parte | Ctrl+S salvar culto | Ctrl+O abrir culto"
+    "F5/F11 abrir ou fechar o telão | Ctrl+Enter enviar a parte | F8 blackout | "
+    "Esc (no telão) fechar | Setas trocar slide/versículo | Ctrl+B Bíblia | "
+    "Ctrl+, tamanhos | Alt+1..9 escolher parte | Ctrl+S/Ctrl+O culto"
 )
 
 FIRST_RUN_HELP_TEXT = (
     "Uso rápido:\n\n"
-    "1. Selecione o monitor/projetor.\n"
-    "2. Escolha ou salve um layout de projeção.\n"
-    "3. Use ➕/➖ para ajustar a quantidade de partes.\n"
-    "4. Em Mídias, Letras, Bíblia ou Culto, escolha o destino ali mesmo.\n"
-    "5. Use 👁 para carregar na prévia; envie ao vivo apenas pela barra superior com ⬆ ou ⬆⬆.\n"
-    "6. Use 📖 para abrir a janela rápida da Bíblia.\n\n"
-    "A soma das larguras das partes não pode ultrapassar a largura da "
-    "saída selecionada, e a altura das partes não pode ultrapassar a "
-    "altura da saída."
+    "1. Ligue o projetor e clique em 🔍 Detectar. As partes ocupam o telão inteiro.\n"
+    "2. Clique em 🎯 Testar para conferir na parede.\n"
+    "3. Use ➕/➖ Parte para dividir o telão, ou escolha um layout e ✅ Aplicar.\n"
+    "4. Em Mídias, Letras, Bíblia ou Culto, escolha o destino e use 👁 Prévia.\n"
+    "5. ▶ Projetar (F5) abre o telão com todas as prévias.\n"
+    "6. Com o telão aberto, o público só vê o novo conteúdo depois de "
+    "⬆ Enviar ao telão (Ctrl+Enter).\n\n"
+    "Dois cliques em um slide de música ou versículo projetam direto."
 )
 
 

@@ -29,6 +29,12 @@ from constants import (
 )
 
 
+# Track number that no file has: the video starts without audio, and the track
+# can still be switched on later (":no-audio" would not allow that).
+VLC_SILENT_START = ":audio-track=99"
+VLC_DEFAULT_TRACK = ":audio-track=-1"
+
+
 class MediaWidget(QWidget):
     """Reusable panel that can show image, video, text, or blackout."""
 
@@ -40,7 +46,6 @@ class MediaWidget(QWidget):
 
         self.panel_number = panel_number
         self.show_overlay = show_overlay
-        self.audio_output_enabled = bool(show_overlay)
         self.current_path = ""
         self.current_type = ""
         self.current_backend = ""
@@ -60,7 +65,9 @@ class MediaWidget(QWidget):
         self._vlc_available = False
         self.vlc_instance = None
         self.vlc_player = None
-        self._muted = False
+        self._muted = not show_overlay
+        self._vlc_media = None
+        self.content_scale = 1.0
         self._video_output_widget = None
 
         self._setup_vlc_backend()
@@ -161,14 +168,9 @@ class MediaWidget(QWidget):
         if vlc is None:
             return
         try:
-            args = ["--quiet", "--no-video-title-show", "--no-snapshot-preview"]
-            if not self.audio_output_enabled:
-                # Projection/background panels never own audio. Using a VLC
-                # instance without audio is more reliable than repeatedly
-                # muting a normal player, and prevents conflicts with the
-                # audible preview player on Windows.
-                args.append("--no-audio")
-            self.vlc_instance = vlc.Instance(*args)
+            self.vlc_instance = vlc.Instance(
+                "--quiet", "--no-video-title-show", "--no-snapshot-preview"
+            )
             self.vlc_player = self.vlc_instance.media_player_new()
             self.bg_vlc_player = self.vlc_instance.media_player_new()
             self._vlc_available = True
@@ -178,7 +180,8 @@ class MediaWidget(QWidget):
             self._vlc_available = False
 
     def empty_message(self):
-        return f"Parte {self.panel_number}\nSem conteúdo"
+        # Only for the operator: the audience must not see it.
+        return f"Parte {self.panel_number}\nSem conteúdo" if self.show_overlay else ""
 
     def load_media(self, filepath):
         if not filepath or not os.path.isfile(filepath):
@@ -256,21 +259,27 @@ class MediaWidget(QWidget):
             alignment = "center"
         box_enabled = bool(options.get("text_box_enabled", False))
         box_color = options.get("text_box_color", "#000000")
+        def px(size):
+            return max(1, round(size * self.content_scale))
+
+        self.text_label.setStyleSheet(
+            f"background-color: rgba(0, 0, 0, 90); color: #ffffff; padding: {px(36)}px;"
+        )
         body_style = (
-            f"font-size:{font_size}px;line-height:1.22;color:{text_color};"
+            f"font-size:{px(font_size)}px;line-height:1.22;color:{text_color};"
             f"text-align:{alignment};font-weight:700;"
         )
         if box_enabled:
             body_style += (
                 f"background-color:{box_color};display:inline-block;"
-                "padding:8px 18px;border-radius:2px;"
+                f"padding:{px(8)}px {px(18)}px;border-radius:2px;"
             )
         html = "<div style='width:100%; text-align:center;'>"
         if title_html:
-            html += f"<div style='font-size:32px;font-weight:700;margin-bottom:22px;color:{text_color};'>{title_html}</div>"
+            html += f"<div style='font-size:{px(32)}px;font-weight:700;margin-bottom:{px(22)}px;color:{text_color};'>{title_html}</div>"
         html += f"<div style='{body_style}'>{body_html}</div>"
         if footer_html:
-            html += f"<div style='font-size:22px;margin-top:26px;color:#dddddd;'>{footer_html}</div>"
+            html += f"<div style='font-size:{px(22)}px;margin-top:{px(26)}px;color:#dddddd;'>{footer_html}</div>"
         html += "</div>"
         self.text_label.setText(html)
 
@@ -325,8 +334,8 @@ class MediaWidget(QWidget):
                     )
                     if media is None:
                         raise RuntimeError("VLC não retornou mídia para o fundo.")
+                    media.add_option(":no-audio")
                     self.bg_vlc_player.set_media(media)
-                    self.bg_vlc_player.audio_set_mute(True)
                     self.text_background_stack.setCurrentWidget(self.text_background_video)
                     QTimer.singleShot(100, self.bg_vlc_player.play)
                     return
@@ -461,8 +470,10 @@ class MediaWidget(QWidget):
                     )
                 )
                 return False
+            if self._muted:
+                media.add_option(VLC_SILENT_START)
+            self._vlc_media = media
             self.vlc_player.set_media(media)
-            self.set_muted(self._muted, force=True)
             return True
         except Exception as exc:
             self.mediaError.emit(
@@ -661,9 +672,15 @@ class MediaWidget(QWidget):
         media_type = descriptor.get("type", "")
         if media_type in {"image", "video"}:
             loaded = self.load_media(descriptor.get("path", ""))
-            if loaded and media_type == "video":
-                playback = descriptor.get("playback", {})
-                QTimer.singleShot(350, lambda: self.apply_video_playback_snapshot(playback))
+            playback = descriptor.get("playback")
+            if loaded and media_type == "video" and playback:
+                path = self.current_path
+
+                def restore():
+                    if self.current_path == path:
+                        self.apply_video_playback_snapshot(playback)
+
+                QTimer.singleShot(350, restore)
             return loaded
         if media_type == "text":
             return self.load_text(
@@ -729,9 +746,9 @@ class MediaWidget(QWidget):
         self.update_overlay_text()
 
     def sync_video_from(self, source_widget, tolerance_ms=650):
-        """Synchronize this muted projection video with the preview widget.
+        """Synchronize this projection video with the preview widget.
 
-        The projection owns its own player, but it never owns audio. This avoids
+        The projection owns its own player. This avoids
         VLC black screens caused by moving native windows while keeping the
         projected image close to the preview position/state.
         """
@@ -750,11 +767,9 @@ class MediaWidget(QWidget):
 
         source_playing = source_widget.is_playing()
         source_paused = source_widget.is_paused()
-        self.set_muted(True)
         if source_playing and not self.is_playing():
             self.play()
             self.set_position(source_position)
-            self.set_muted(True)
         elif source_paused and not self.is_paused():
             self.pause()
         self.update_overlay_text()
@@ -764,15 +779,13 @@ class MediaWidget(QWidget):
         # This keeps the live projection synchronized with the operator preview.
         if self.current_type != "video":
             return
-        desired_mute = not bool(self.show_overlay)
         if self.current_backend == "vlc" and self.vlc_player:
             self._attach_vlc_to_widget(self._video_output_widget or self.vlc_video_widget)
             self.vlc_player.play()
-            self.set_muted(desired_mute)
             self.update_overlay_text()
             return
         self.media_player.play()
-        self.set_muted(desired_mute)
+        self.set_muted(self._muted, force=True)
 
     def pause(self):
         if self.current_type != "video":
@@ -846,9 +859,11 @@ class MediaWidget(QWidget):
         self.show_image_page()
         self.update_overlay_text()
 
-    def set_panel_size(self, width, height):
+    def set_panel_size(self, width, height, content_scale=1.0):
+        """``content_scale``: preview size / real size, so text looks alike."""
         self.panel_width = int(width)
         self.panel_height = int(height)
+        self.content_scale = float(content_scale)
         self.setFixedSize(self.panel_width, self.panel_height)
         if self.current_type == "image" and self.current_path:
             blackout = self.blackout_enabled
@@ -884,23 +899,13 @@ class MediaWidget(QWidget):
         self.loop_enabled = enabled
 
     def set_muted(self, muted, force=False):
-        """Set the audio policy for this panel.
+        """Silence or enable the audio of this panel only.
 
-        Operator preview panels own the only audible audio output. Projection
-        panels are created with VLC ``--no-audio`` and should not repeatedly
-        toggle VLC mute/volume, because that can disturb the preview audio on
-        some Windows/VLC combinations.
+        On Windows, libVLC mute/volume act on the whole process, so muting one
+        player would silence the others. A silent panel has its audio track
+        switched off instead.
         """
         muted = bool(muted)
-
-        if not self.audio_output_enabled:
-            self._muted = True
-            self.media_player.setMuted(True)
-            self.media_player.setVolume(0)
-            # No VLC audio output exists for projection widgets. Avoid calling
-            # audio_set_mute/audio_set_volume on every sync tick.
-            return
-
         if not force and self._muted == muted:
             return
 
@@ -908,31 +913,26 @@ class MediaWidget(QWidget):
         self.media_player.setMuted(muted)
         self.media_player.setVolume(0 if muted else 100)
         if self.vlc_player:
-            self.vlc_player.audio_set_mute(muted)
-            try:
-                self.vlc_player.audio_set_volume(0 if muted else 100)
-            except Exception:
-                pass
-        if self.bg_vlc_player:
-            self.bg_vlc_player.audio_set_mute(True)
-            try:
-                self.bg_vlc_player.audio_set_volume(0)
-            except Exception:
-                pass
-
-    def ensure_preview_audio(self):
-        """Reassert audible audio for operator preview panels only."""
-        if not self.audio_output_enabled or self.current_type != "video":
-            return
-        self._muted = False
-        self.media_player.setMuted(False)
-        self.media_player.setVolume(100)
-        if self.vlc_player:
-            self.vlc_player.audio_set_mute(False)
-            try:
+            if self._vlc_media is not None:
+                # Used from the next play() on, when the video loops.
+                self._vlc_media.add_option(VLC_SILENT_START if muted else VLC_DEFAULT_TRACK)
+            if not muted:
+                self.vlc_player.audio_set_mute(False)
                 self.vlc_player.audio_set_volume(100)
-            except Exception:
-                pass
+            self._apply_vlc_audio_track()
+
+    def _apply_vlc_audio_track(self):
+        """Switch the audio track on or off to match the mute state."""
+        if self.current_backend != "vlc" or not self.vlc_player:
+            return
+        has_audio = self.vlc_player.audio_get_track() != -1
+        if self._muted and has_audio:
+            self.vlc_player.audio_set_track(-1)
+        elif not self._muted and not has_audio:
+            tracks = [item[0] for item in self.vlc_player.audio_get_track_description() or []]
+            tracks = [track for track in tracks if track != -1]
+            if tracks:
+                self.vlc_player.audio_set_track(tracks[0])
 
     def show_image_page(self):
         self.blackout_enabled = False
@@ -991,9 +991,9 @@ class MediaWidget(QWidget):
             return
         if self.current_backend == "vlc" and self.vlc_player:
             state = self.vlc_player.get_state()
+            self._apply_vlc_audio_track()
             if vlc and state == vlc.State.Ended and self.loop_enabled:
                 self._restart_vlc_player(self.vlc_player)
-                self.set_muted(self._muted, force=True)
             elif vlc and state == vlc.State.Error:
                 message = self.build_error_message(
                     extra_detail=(

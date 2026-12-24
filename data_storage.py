@@ -192,7 +192,22 @@ class DataStorageMixin:
         folder = os.path.join("media", "backgrounds", "videos" if media_type == "video" else "images")
         return self.copy_into_data_folder(filepath, folder)
 
-    def import_bible_file(self, filepath):
+    def import_bible_file(self, filepath, replaces=None):
+        """Copy a Bible into the data folder.
+
+        ``replaces``: file of the same version imported before. It is rewritten
+        in place; a second file would come back as a duplicate at next start.
+        """
+        folder = os.path.normcase(os.path.abspath(self.data_path("bibles")))
+        source = os.path.abspath(filepath)
+        inside = os.path.normcase(source).startswith(folder + os.sep)
+        if replaces and os.path.isfile(replaces) and not inside:
+            target = os.path.abspath(replaces)
+            if os.path.normcase(os.path.dirname(target)) == folder:
+                partial = target + ".part"
+                shutil.copy2(source, partial)
+                os.replace(partial, target)
+                return target
         return self.copy_into_data_folder(filepath, "bibles")
 
     def write_data_readme(self):

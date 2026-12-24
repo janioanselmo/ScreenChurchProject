@@ -40,22 +40,8 @@ Name: "desktopicon"; Description: "Criar atalho na Área de Trabalho"; GroupDesc
 [Files]
 Source: "..\dist\ScreenChurch\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
-[Dirs]
-Name: "{userdocs}\ScreenChurchData"
-Name: "{userdocs}\ScreenChurchData\bibles"
-Name: "{userdocs}\ScreenChurchData\songs"
-Name: "{userdocs}\ScreenChurchData\media"
-Name: "{userdocs}\ScreenChurchData\media\images"
-Name: "{userdocs}\ScreenChurchData\media\videos"
-Name: "{userdocs}\ScreenChurchData\media\backgrounds"
-Name: "{userdocs}\ScreenChurchData\media\backgrounds\images"
-Name: "{userdocs}\ScreenChurchData\media\backgrounds\videos"
-Name: "{userdocs}\ScreenChurchData\config"
-Name: "{userdocs}\ScreenChurchData\database"
-Name: "{userdocs}\ScreenChurchData\themes"
-Name: "{userdocs}\ScreenChurchData\services"
-Name: "{userdocs}\ScreenChurchData\exports"
-Name: "{userdocs}\ScreenChurchData\backups"
+; The program creates ScreenChurchData itself. {userdocs} may be another folder
+; (OneDrive), which left an empty copy there.
 
 [Icons]
 Name: "{autoprograms}\ScreenChurch"; Filename: "{app}\{#MyAppExeName}"; WorkingDir: "{app}"

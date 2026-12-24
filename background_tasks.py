@@ -12,16 +12,18 @@ import os
 import re
 import shutil
 import threading
+import urllib.parse
 import urllib.request
 import zipfile
 
-from PyQt5.QtCore import QEventLoop, QObject, QThread, Qt, pyqtSignal
+from PyQt5.QtCore import QEventLoop, QObject, QThread, QTimer, Qt, pyqtSignal
 from PyQt5.QtWidgets import QMessageBox, QProgressDialog, QPushButton
 
 from error_handler import log_warning
 
 
 _CHUNK_BYTES = 4 * 1024 * 1024
+_MAX_PAGE_BYTES = 10 * 1024 * 1024
 
 
 def _remove_partial(path: str) -> None:
@@ -273,77 +275,61 @@ def make_archive_in_background(parent, base_name: str, root_dir: str, *,
     return result["path"]
 
 
-class _HttpFetchWorker(QObject):
-    finished = pyqtSignal(bytes, str)
-    failed = pyqtSignal(str)
-
-    def __init__(self, url: str, headers: dict, timeout: int):
-        super().__init__()
-        self.url = url
-        self.headers = headers or {}
-        self.timeout = timeout
-
-    def run(self) -> None:
-        try:
-            request = urllib.request.Request(self.url, headers=self.headers)
-            with urllib.request.urlopen(request, timeout=self.timeout) as response:
-                raw = response.read()
-                charset = response.headers.get_content_charset() or "utf-8"
-            self.finished.emit(raw, charset)
-        except Exception as error:
-            self.failed.emit(str(error))
+def _fetch(url: str, headers: dict, timeout: int, cancelled: threading.Event, result: dict) -> None:
+    try:
+        if urllib.parse.urlsplit(url).scheme not in ("http", "https"):
+            raise ValueError("Endereço não permitido: use http ou https.")
+        request = urllib.request.Request(url, headers=headers or {})
+        raw = b""
+        with urllib.request.urlopen(request, timeout=timeout) as response:
+            while not cancelled.is_set():
+                chunk = response.read(64 * 1024)
+                if not chunk:
+                    break
+                raw += chunk
+                if len(raw) > _MAX_PAGE_BYTES:
+                    raise ValueError("Página grande demais.")
+            charset = response.headers.get_content_charset() or "utf-8"
+        result.update(raw=raw, charset=charset)
+    except Exception as error:
+        result["error"] = str(error)
 
 
 def fetch_url_in_background(parent, url: str, *, headers: dict = None,
                             timeout: int = 15,
                             title: str = "Buscando online"):
-    """Run urllib.urlopen on a QThread with a modal progress dialog.
+    """Download a page on another thread with a modal progress dialog.
 
     Returns (raw_bytes, charset) on success, or (None, None) on failure/cancel.
-    The dialog keeps the UI responsive while online song search / lyric fetch
-    is in flight. Cancelling hides the dialog immediately but the worker can
-    only stop on its own timeout — urlopen has no clean interrupt.
+    urlopen cannot be interrupted, so cancelling returns at once and leaves the
+    daemon thread to end by itself, without touching any Qt object.
     """
     dialog = QProgressDialog("Buscando online…", "Cancelar", 0, 0, parent)
     dialog.setWindowTitle(title)
     dialog.setWindowModality(Qt.WindowModal)
     dialog.setMinimumDuration(200)  # avoid flashing for sub-200 ms responses
-    dialog.setAutoClose(True)
-    dialog.setAutoReset(False)
 
-    thread = QThread(parent)
-    worker = _HttpFetchWorker(url, headers or {}, timeout)
-    worker.moveToThread(thread)
-
-    result = {"raw": None, "charset": None, "error": None, "cancelled": False}
-
-    def _on_finished(raw: bytes, charset: str) -> None:
-        result["raw"] = raw
-        result["charset"] = charset
-        thread.quit()
-
-    def _on_failed(message: str) -> None:
-        result["error"] = message
-        thread.quit()
-
-    def _on_cancel() -> None:
-        result["cancelled"] = True
-        thread.quit()
-
-    thread.started.connect(worker.run)
-    worker.finished.connect(_on_finished)
-    worker.failed.connect(_on_failed)
-    dialog.canceled.connect(_on_cancel)
-    thread.finished.connect(dialog.reset)
-    thread.finished.connect(worker.deleteLater)
-
+    cancelled = threading.Event()
+    result = {}
+    thread = threading.Thread(target=_fetch, args=(url, headers, timeout, cancelled, result), daemon=True)
+    loop = QEventLoop()
+    timer = QTimer()
+    timer.setInterval(30)
+    timer.timeout.connect(lambda: None if thread.is_alive() else loop.quit())
+    dialog.canceled.connect(cancelled.set)
+    dialog.canceled.connect(loop.quit)
     thread.start()
-    dialog.exec_()
-    thread.wait(int((timeout + 2) * 1000))
-    thread.deleteLater()
+    timer.start()
+    loop.exec_()
+    timer.stop()
+    was_cancelled = cancelled.is_set()
+    dialog.canceled.disconnect()
+    dialog.close()
+    dialog.deleteLater()
 
-    if result["cancelled"] or result["error"]:
-        if result["error"]:
-            log_warning(f"Falha HTTP em {url}: {result['error']}")
+    if was_cancelled:
+        return None, None
+    if "error" in result:
+        log_warning(f"Falha HTTP em {url}: {result['error']}")
         return None, None
     return result["raw"], result["charset"]

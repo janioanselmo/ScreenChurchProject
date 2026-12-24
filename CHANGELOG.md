@@ -7,6 +7,30 @@ Formato: [Keep a Changelog](https://keepachangelog.com/), milestones v40 → v57
 
 ---
 
+## [1.1.0] — Não lançado / Unreleased — Telão, prévia e facilidade de uso / Output, preview and usability
+
+### 🇧🇷 PT-BR
+- **Telão**: cobre sempre o monitor inteiro e as partes se ajustam à resolução (antes abria com 640×1080 e recusava layouts em projetor menor). Botões **Detectar** e **Testar**. Projetor ligado, desligado ou com outra resolução é reconhecido com o programa aberto. Tamanhos em porcentagem, ou fixos em pixels.
+- **Prévia separada do telão**: o público só vê o que foi enviado (**⬆ Enviar ao telão**, Ctrl+Enter). Parte vazia não mostra mais "Sem conteúdo" no telão.
+- **Som**: cada vídeo liga e desliga a própria trilha; preparar um vídeo não corta nem mistura o som do telão.
+- **Letra na prévia** em escala, igual ao telão (antes o corpo ficava cortado).
+- **Botões com nome**, blackout e limpeza do telão no painel "Ao vivo", atalhos anunciados corrigidos.
+- **Bíblia**: reimportar a mesma versão substitui o arquivo, sem duplicar.
+- **Busca online**: cancelar responde na hora; só http/https, até 10 MB.
+- **Instalador**: não cria mais uma pasta de dados vazia no OneDrive; o script acha o Inno Setup no local padrão.
+
+### 🇺🇸 English
+- **Output**: always covers the whole monitor and the parts fit its resolution (it used to open at 640×1080 and to refuse layouts on a smaller projector). **Detectar** (detect) and **Testar** (test) buttons. A projector plugged in, unplugged or set to another resolution is followed while the program runs. Sizes in percent, or fixed in pixels.
+- **Preview kept apart from the output**: the audience only sees what was sent (**⬆ Enviar ao telão**, Ctrl+Enter). An empty part no longer shows "Sem conteúdo" on the output.
+- **Sound**: each video switches its own track on and off; preparing a video neither cuts nor mixes with the output sound.
+- **Preview text** is scaled like the output (the body used to be cut off).
+- **Named buttons**, output blackout and clear in the live panel, announced shortcuts fixed.
+- **Bible**: importing the same version again replaces the file instead of duplicating it.
+- **Online search**: cancelling answers at once; http/https only, up to 10 MB.
+- **Installer**: no longer creates an empty data folder in OneDrive; the script finds Inno Setup in its default location.
+
+---
+
 ## [Não lançado / Unreleased] — Correções da auditoria de 12/2026 / December 2026 audit fixes
 
 ### 🇧🇷 PT-BR

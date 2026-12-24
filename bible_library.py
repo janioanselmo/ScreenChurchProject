@@ -26,7 +26,10 @@ class BibleLibraryMixin:
                     "  - objeto com 'version' + 'books'[].'chapters'[].'verses'[] (formato nativo).",
                 )
                 return
-            copied_file = self.import_bible_file(filename)
+            previous = next(
+                (v.get("source_path") for v in self.bible_versions if v.get("name") == version.get("name")), None
+            )
+            copied_file = self.import_bible_file(filename, replaces=previous)
             version["source_path"] = copied_file
             self.bible_versions = [v for v in self.bible_versions if v.get("name") != version.get("name")]
             self.bible_versions.append(version)
