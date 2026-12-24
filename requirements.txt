@@ -1,7 +1,8 @@
 # ScreenChurchProject dependencies
 # Recommended Python: 3.11, 3.12 or 3.13 (64-bit)
 
-PyQt5>=5.15.11,<5.16
+# The 5.15.12 wheel crashes when QApplication is created on Windows.
+PyQt5>=5.15.11,!=5.15.12,<5.16
 python-vlc>=3.0.20123
 setuptools>=70.0
 wheel>=0.43

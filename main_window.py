@@ -112,6 +112,7 @@ class MainWindow(
         self._updating_song_form = False
         self.bible_text_case = "normal"
         self.active_text_navigation = {}
+        self._absent_monitor_index = None
 
         self.projection_window = ProjectionWindow()
         self.projection_window.projectionHidden.connect(self.handle_projection_hidden)
@@ -816,8 +817,33 @@ class MainWindow(
             return self.projection_window.media_widgets[panel_index].media_descriptor()
         return {"type": "empty"}
 
-    def force_text_descriptor_to_projection(self, panel_index, descriptor):
+    def repaint_projected_text(self, panel_index, descriptor):
+        """Delayed repaint after a text change, without loading it again.
+
+        Ignored when another slide was projected meanwhile: a late call must
+        not bring the previous slide back nor undo a blackout.
+        """
+        if not self.is_projection_active():
+            return
+        if self.active_text_navigation.get("descriptor") is not descriptor:
+            return
+        if panel_index >= len(self.projection_window.media_widgets):
+            return
+        target = self.projection_window.media_widgets[panel_index]
+        for widget in (target.text_label, target.text_page, target, self.projection_window):
+            widget.update()
+            widget.repaint()
+
+    def schedule_projected_text_repaints(self, panel_index, descriptor):
+        """Cover the Qt show/raise cycle after reopening the projection."""
+        for delay in (0, 80, 180):
+            QTimer.singleShot(delay, partial(self.repaint_projected_text, panel_index, descriptor))
+
+    def force_text_descriptor_to_projection(self, panel_index, descriptor, reveal=False):
         """Force a text descriptor into the visible projection panel.
+
+        ``reveal`` removes the blackout of the part: used when the operator
+        projects a text explicitly, not when navigating with the arrows.
 
         This method intentionally bypasses the generic media mirroring path.
         After the projection window is closed with Esc and opened again, Qt can
@@ -842,9 +868,13 @@ class MainWindow(
 
         target = self.projection_window.media_widgets[panel_index]
         target.setUpdatesEnabled(True)
-        target.clear_media()
-        target.load_from_descriptor(descriptor)
-        target.set_blackout(False)
+        blackout = target.blackout_enabled and not reveal
+        # The preview sync has usually loaded this text already; loading again
+        # would restart a video background.
+        if self.descriptor_content_signature(target.media_descriptor()) != self.descriptor_content_signature(descriptor):
+            target.clear_media()
+            target.load_from_descriptor(descriptor)
+        target.set_blackout(blackout)
         target.show()
         target.updateGeometry()
         target.update()
@@ -878,13 +908,11 @@ class MainWindow(
             self.toggle_fullscreen()
 
         # Always force the live text panel after opening or while already live.
-        # The delayed calls cover the Qt show/raise cycle after reopening the
+        # The delayed repaints cover the Qt show/raise cycle after reopening the
         # projection with Esc/F5 and keep arrow navigation reflected on the
         # projector, not only on the operator preview.
         self.force_text_descriptor_to_projection(panel_index, descriptor)
-        QTimer.singleShot(0, partial(self.force_text_descriptor_to_projection, panel_index, dict(descriptor)))
-        QTimer.singleShot(80, partial(self.force_text_descriptor_to_projection, panel_index, dict(descriptor)))
-        QTimer.singleShot(180, partial(self.force_text_descriptor_to_projection, panel_index, dict(descriptor)))
+        self.schedule_projected_text_repaints(panel_index, descriptor)
         self.request_save_session()
 
     def navigate_live_song(self, panel_index, descriptor, navigation, step):
@@ -944,7 +972,8 @@ class MainWindow(
             version,
             navigation.get("book"),
             navigation.get("chapter"),
-            navigation.get("verse"),
+            # Going forward from a range (16-18) continues after its last verse.
+            navigation.get("last_verse", navigation.get("verse")) if int(step) > 0 else navigation.get("verse"),
         )
         if not current:
             return False
@@ -1068,10 +1097,8 @@ class MainWindow(
         if not self.is_projection_active():
             self.toggle_fullscreen()
 
-        self.force_text_descriptor_to_projection(panel_index, descriptor)
-        QTimer.singleShot(0, partial(self.force_text_descriptor_to_projection, panel_index, dict(descriptor)))
-        QTimer.singleShot(80, partial(self.force_text_descriptor_to_projection, panel_index, dict(descriptor)))
-        QTimer.singleShot(180, partial(self.force_text_descriptor_to_projection, panel_index, dict(descriptor)))
+        self.force_text_descriptor_to_projection(panel_index, descriptor, reveal=True)
+        self.schedule_projected_text_repaints(panel_index, descriptor)
 
         if self.is_projection_active():
             self.projection_window.activateWindow()
@@ -1120,6 +1147,9 @@ class MainWindow(
         return geometry.width(), geometry.height()
 
     def move_to_selected_monitor(self, _index=None):
+        if _index is not None:
+            # Monitor chosen in the combo: forget the one that was unplugged.
+            self._absent_monitor_index = None
         screen = self.selected_screen()
         if screen:
             self.projection_window.set_output_screen(screen)
@@ -1196,36 +1226,11 @@ class MainWindow(
         self.projection_window.set_panel_sizes(self.panel_sizes())
         mirrored = 0
 
-        for index, source in enumerate(self.media_widgets):
+        for index in range(len(self.media_widgets)):
             if index >= len(self.projection_window.media_widgets):
                 continue
-
-            target = self.projection_window.media_widgets[index]
-            target.set_loop_enabled(self.loop_checkbox.isChecked())
-            descriptor = dict(source.media_descriptor())
-
-            if descriptor.get("type") == "video":
-                descriptor["playback"] = source.video_playback_snapshot()
-                same_media = (
-                    target.current_type == "video"
-                    and os.path.abspath(target.current_path or "")
-                    == os.path.abspath(source.current_path or "")
-                )
-                target.set_muted(True)
-                if same_media:
-                    target.sync_video_from(source, tolerance_ms=0)
-                else:
-                    target.load_from_descriptor(descriptor)
-                    target.set_muted(True)
-                    QTimer.singleShot(120, partial(target.sync_video_from, source, 0))
-                    QTimer.singleShot(420, partial(target.sync_video_from, source, 0))
-            else:
-                target.load_from_descriptor(descriptor)
-                target.set_muted(True)
-
-            target.set_blackout(False)
-            if index < len(self.live_descriptors):
-                self.live_descriptors[index] = descriptor
+            self.mirror_preview_panel(index)
+            self.projection_window.media_widgets[index].set_blackout(False)
             mirrored += 1
 
         self.enforce_video_audio_policy()
@@ -1240,6 +1245,35 @@ class MainWindow(
             )
         return True
 
+    def mirror_preview_panel(self, index):
+        """Copy one preview panel to its projection panel."""
+        source = self.media_widgets[index]
+        target = self.projection_window.media_widgets[index]
+        target.set_loop_enabled(self.loop_checkbox.isChecked())
+        descriptor = dict(source.media_descriptor())
+
+        if descriptor.get("type") == "video":
+            descriptor["playback"] = source.video_playback_snapshot()
+            same_media = (
+                target.current_type == "video"
+                and os.path.abspath(target.current_path or "")
+                == os.path.abspath(source.current_path or "")
+            )
+            target.set_muted(True)
+            if same_media:
+                target.sync_video_from(source, tolerance_ms=0)
+            else:
+                target.load_from_descriptor(descriptor)
+                target.set_muted(True)
+                QTimer.singleShot(120, partial(target.sync_video_from, source, 0))
+                QTimer.singleShot(420, partial(target.sync_video_from, source, 0))
+        else:
+            target.load_from_descriptor(descriptor)
+            target.set_muted(True)
+
+        if index < len(self.live_descriptors):
+            self.live_descriptors[index] = descriptor
+
     def bind_projection_surfaces(self):
         """Compatibility hook: synchronize projection players from previews."""
         if not self.is_projection_active():
@@ -1247,12 +1281,28 @@ class MainWindow(
         self.project_all_previews_to_output(announce=False)
 
     def sync_preview_panel_to_projection(self, panel_index):
-        """Update one projected panel when the projection is already open."""
+        """Update one projected panel when the projection is already open.
+
+        The other panels are not touched and a blackout stays on: only the
+        operator's blackout button or a new projection reveals the part.
+        """
         if not self.is_projection_active():
             return
         if panel_index < 0 or panel_index >= len(self.media_widgets):
             return
-        self.project_all_previews_to_output(announce=False)
+        if not self.validate_panel_sizes(show_message=True):
+            return
+        self.projection_window.set_panel_count(len(self.media_widgets))
+        self.projection_window.set_panel_sizes(self.panel_sizes())
+        target = self.projection_window.media_widgets[panel_index]
+        blackout = target.blackout_enabled
+        self.mirror_preview_panel(panel_index)
+        target.set_blackout(blackout)
+        self.enforce_video_audio_policy()
+        QTimer.singleShot(100, self.enforce_video_audio_policy)
+        QTimer.singleShot(500, self.enforce_video_audio_policy)
+        self.update_global_status()
+        self.request_save_session()
 
     def handle_projection_hidden(self):
         self.projection_sync_timer.stop()
@@ -1766,10 +1816,10 @@ class MainWindow(
             return list(self.output_panel_sizes)
         return [(DEFAULT_PANEL_WIDTH, DEFAULT_PANEL_HEIGHT) for _ in self.media_widgets]
 
-    def apply_panel_sizes(self, panel_sizes):
+    def apply_panel_sizes(self, panel_sizes, validate=True):
         if not panel_sizes:
             panel_sizes = [(DEFAULT_PANEL_WIDTH, DEFAULT_PANEL_HEIGHT)]
-        if not self.is_panel_size_list_valid(panel_sizes, show_message=True):
+        if validate and not self.is_panel_size_list_valid(panel_sizes, show_message=True):
             return
         while len(self.media_widgets) < len(panel_sizes):
             self.add_panel(panel_data={})
@@ -1860,8 +1910,7 @@ class MainWindow(
     def save_layout_presets_to_disk(self):
         data = {"schema_version": PRESET_SCHEMA_VERSION, "type": "screen_church_layout_presets", "presets": self.layout_presets}
         try:
-            with open(self.layout_presets_path(), "w", encoding="utf-8") as file:
-                json.dump(data, file, ensure_ascii=False, indent=2)
+            self.save_json_file(self.layout_presets_path(), data)
         except OSError as error:
             self.show_status_message(f"Não foi possível salvar layouts: {error}", 5000)
 
@@ -2058,6 +2107,7 @@ class MainWindow(
         if QMessageBox.question(self, "Limpar biblioteca", "Deseja limpar a biblioteca de mídias?", QMessageBox.Yes | QMessageBox.No) != QMessageBox.Yes:
             return
         self.media_library = []
+        self._unavailable_media = []
         self.refresh_media_list()
         self.save_local_libraries()
 
@@ -2233,6 +2283,14 @@ class MainWindow(
             self.refresh_service_list()
 
     def new_service_plan(self):
+        if self.service_items and QMessageBox.question(
+            self,
+            "Novo culto",
+            f"Apagar os {len(self.service_items)} itens da ordem de culto atual?",
+            QMessageBox.Yes | QMessageBox.No,
+            QMessageBox.No,
+        ) != QMessageBox.Yes:
+            return
         self.service_items = []
         self.refresh_service_list()
 
@@ -2271,8 +2329,10 @@ class MainWindow(
         if not filename.endswith(".json"):
             filename += ".json"
         data = {"schema_version": 1, "type": "screen_church_service_plan", "items": self.service_items_for_storage()}
-        with open(filename, "w", encoding="utf-8") as file:
-            json.dump(data, file, ensure_ascii=False, indent=2)
+        try:
+            self.save_json_file(filename, data)
+        except OSError as error:
+            QMessageBox.warning(self, "Salvar culto", f"Não foi possível salvar o culto:\n{error}")
 
     def open_service_plan(self):
         filename, _ = QFileDialog.getOpenFileName(
@@ -2283,9 +2343,21 @@ class MainWindow(
         )
         if not filename:
             return
-        with open(filename, "r", encoding="utf-8") as file:
-            data = json.load(file)
-        self.service_items = self.service_items_from_storage(data.get("items", []))
+        try:
+            with open(filename, "r", encoding="utf-8") as file:
+                data = json.load(file)
+            if not isinstance(data.get("items"), list):
+                raise ValueError("o arquivo não contém uma ordem de culto")
+            items = self.service_items_from_storage(data["items"])
+        except (OSError, ValueError, TypeError, AttributeError) as error:
+            QMessageBox.warning(
+                self,
+                "Abrir culto",
+                f"Não foi possível abrir {os.path.basename(filename)}:\n{error}\n\n"
+                "A ordem de culto atual foi mantida.",
+            )
+            return
+        self.service_items = items
         self.refresh_service_list()
 
     # ------------------------------------------------------------------
@@ -2337,7 +2409,11 @@ class MainWindow(
         return {
             "schema_version": PRESET_SCHEMA_VERSION,
             "type": "screen_church_session",
-            "monitor_index": self.monitor_combo.currentIndex(),
+            "monitor_index": (
+                self.monitor_combo.currentIndex()
+                if self._absent_monitor_index is None
+                else self._absent_monitor_index
+            ),
             "loop": self.loop_checkbox.isChecked(),
             "blackout": self.blackout_enabled,
             "operation_mode": self.is_operation_mode,
@@ -2351,12 +2427,21 @@ class MainWindow(
         }
 
     def apply_session_data(self, data):
+        # The layout belongs to the saved monitor, so select it first. If the
+        # projector is unplugged, remember it and keep the layout: the size is
+        # checked again when the projection opens.
+        monitor_index = int(data.get("monitor_index", 0) or 0)
+        if 0 <= monitor_index < self.monitor_combo.count():
+            self.monitor_combo.setCurrentIndex(monitor_index)
+            self._absent_monitor_index = None
+        else:
+            self._absent_monitor_index = monitor_index
         sizes = data.get("panel_sizes") or [(DEFAULT_PANEL_WIDTH, DEFAULT_PANEL_HEIGHT)]
         while len(self.media_widgets) < len(sizes):
             self.add_panel(panel_data={})
         while len(self.media_widgets) > len(sizes):
             self.remove_last_panel()
-        self.apply_panel_sizes([(int(w), int(h)) for w, h in sizes])
+        self.apply_panel_sizes([(int(w), int(h)) for w, h in sizes], validate=False)
         self.loop_checkbox.setChecked(bool(data.get("loop", True)))
         self.set_loop_enabled(self.loop_checkbox.isChecked())
         self.playlists = [
@@ -2392,9 +2477,6 @@ class MainWindow(
         self.service_items = self.service_items_from_storage(data.get("service_items", []))
         self.refresh_service_list()
         self.refresh_target_panel_combo()
-        monitor_index = int(data.get("monitor_index", 0) or 0)
-        if 0 <= monitor_index < self.monitor_combo.count():
-            self.monitor_combo.setCurrentIndex(monitor_index)
         self.update_global_status()
 
     # ------------------------------------------------------------------

@@ -125,6 +125,8 @@ No editor:
 - Linha em branco = novo slide.
 - Primeiro slide = título + autor; demais = letra.
 - Caixa, alinhamento, fonte, cor, caixa de texto e fundo (por música ou por slide) são persistidos no SQLite.
+- Salvar ou importar uma música com título já cadastrado pergunta antes de substituir a anterior.
+- Nos `.txt`, as linhas iniciais `Título:`, `Artista:`, `Autor:`, `Tom:`, `BPM:` etc. são lidas como dados, mesmo vazias.
 
 **Pesquisa online** (Letras → Pesquisar músicas online): busca por título/artista/letra, carrega no editor (duplo clique ou ⬇ Carregar). Botão 📋 Colar área de transferência tem proteção contra colar caminhos/URLs/logs.
 
@@ -147,7 +149,10 @@ Fluxo rápido:
 
 Regras importantes:
 - **Preview é a única fonte real de áudio.** A projeção usa player próprio sempre mudo, sincronizado com a prévia.
-- **Blackout por parte** oculta sem pausar/reiniciar vídeo.
+- **Blackout por parte** oculta sem pausar/reiniciar vídeo e continua ligado ao trocar conteúdo, mudar item da lista ou usar as setas. Sai pelo próprio botão, por **▶ Projetar** ou por duplo clique em slide/versículo.
+- **Intervalo de versículos** (`João 3:16-18` ou seleção com Shift/Ctrl) vai inteiro ao telão; a seta para frente segue do último versículo.
+- **Projetor desligado ao abrir o programa**: o layout salvo é mantido e volta a valer quando o monitor reaparecer.
+- **Backup** não inclui a pasta `backups/` e pode ser cancelado.
 - **Duplo clique em slide/versículo** projeta diretamente e ativa navegação por setas no que está ao vivo.
 
 ### Atalhos
@@ -273,6 +278,8 @@ Place `.txt` or `.json` in `ScreenChurchData/songs/` and use **File → Refresh 
 
 In the editor: blank line = new slide, first slide = title + author, the rest = lyrics. Case, alignment, font, color, text-box and backgrounds (per song or per slide) are persisted in SQLite.
 
+Saving or importing a song whose title already exists asks before replacing the previous one. In `.txt` files, the first lines `Título:`, `Artista:`, `Autor:`, `Tom:`, `BPM:` etc. are read as metadata, even when empty.
+
 **Online search** (Lyrics → Search songs online): query by title/artist/lyrics, load into the editor (double-click or ⬇ Load). The 📋 paste-clipboard button blocks file paths, URLs and logs from being imported as lyrics.
 
 ### Operation
@@ -294,7 +301,10 @@ Fast workflow:
 
 Important rules:
 - **Preview is the only real audio source.** Projection uses its own muted player, synchronized with preview.
-- **Per-part Blackout** hides without pausing/restarting video.
+- **Per-part Blackout** hides without pausing/restarting video and stays on when content, playlist item or slide (arrow keys) changes. It is removed by its own button, by **▶ Project** or by double-clicking a slide/verse.
+- **Verse ranges** (`João 3:16-18` or Shift/Ctrl selection) are projected whole; the forward arrow continues after the last verse.
+- **Projector unplugged at startup**: the saved layout is kept and applies again when the monitor is back.
+- **Backup** leaves out the `backups/` folder and can be cancelled.
 - **Double-clicking a slide/verse** auto-projects and enables arrow-key navigation on live content.
 
 ### Shortcuts

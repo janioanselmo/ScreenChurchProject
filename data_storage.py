@@ -6,6 +6,8 @@ import sqlite3
 
 from PyQt5.QtWidgets import QFileDialog, QMessageBox
 
+from error_handler import log_warning
+
 from constants import (
     IMAGE_EXTENSIONS,
     LAYOUT_PRESETS_FILENAME,
@@ -168,7 +170,14 @@ class DataStorageMixin:
             return source_path
 
         destination = self.unique_destination(destination_folder, source_path)
-        shutil.copy2(source_path, destination)
+        partial = destination + ".part"
+        try:
+            shutil.copy2(source_path, partial)
+            os.replace(partial, destination)
+        except OSError:
+            if os.path.exists(partial):
+                os.remove(partial)
+            raise
         return destination
 
     def import_media_file(self, filepath):
@@ -233,7 +242,9 @@ class DataStorageMixin:
         # Lazy import to keep data_storage.py importable without a QApplication
         # (useful for unit tests or headless tooling).
         from background_tasks import make_archive_in_background
-        zip_path = make_archive_in_background(self, filename, self._data_root)
+        zip_path = make_archive_in_background(
+            self, filename, self._data_root, exclude_dirs=[self.data_path("backups")]
+        )
         if zip_path:
             self.show_status_message(f"Backup criado: {zip_path}", 6000)
 
@@ -300,8 +311,7 @@ class DataStorageMixin:
                 path = os.path.join(root, name)
                 try:
                     if ext == ".txt":
-                        with open(path, "r", encoding="utf-8") as file:
-                            song = self.parse_song_txt(file.read(), default_title=name)
+                        song = self.parse_song_txt(self.read_text_file(path), default_title=name)
                         candidates = [song] if song else []
                     else:
                         with open(path, "r", encoding="utf-8") as file:
@@ -322,7 +332,9 @@ class DataStorageMixin:
                         normalized["source_path"] = path
                         imported_songs.append(normalized)
                         existing_titles.add(title)
-                except (OSError, UnicodeDecodeError, json.JSONDecodeError, TypeError, ValueError):
+                except Exception as error:
+                    # One bad file must not keep the main window from opening.
+                    log_warning(f"Música ignorada em {path}: {error}")
                     continue
         if imported_songs:
             self.songs.extend(imported_songs)
@@ -339,17 +351,25 @@ class DataStorageMixin:
         self.media_library = []
         self.songs = []
         self.bible_versions = []
+        # Rows that cannot be used now (USB drive unplugged, unreadable file).
+        # save_local_libraries() writes them back instead of losing them.
+        self._unavailable_media = []
+        self._unreadable_songs = []
+        self._unavailable_bibles = []
         with sqlite3.connect(self.database_path()) as conn:
             for (path,) in conn.execute("SELECT path FROM media_library ORDER BY path"):
                 absolute = self.absolute_from_data_root(path)
                 if os.path.exists(absolute):
                     self.media_library.append(absolute)
-            for (data_json,) in conn.execute("SELECT data_json FROM songs ORDER BY title"):
+                else:
+                    self._unavailable_media.append(path)
+            for title, data_json in conn.execute("SELECT title, data_json FROM songs ORDER BY title"):
                 try:
                     song = json.loads(data_json)
                     self.songs.append(self.resolve_song_paths(song))
-                except (TypeError, ValueError, json.JSONDecodeError):
-                    continue
+                except (TypeError, ValueError, AttributeError) as error:
+                    log_warning(f"Registro de música ilegível no banco ({title}): {error}")
+                    self._unreadable_songs.append((title, data_json))
             bible_rows = list(conn.execute("SELECT name, path FROM bibles ORDER BY name"))
 
         # Backward compatibility: migrate the old single JSON library if present.
@@ -380,6 +400,8 @@ class DataStorageMixin:
                 if version:
                     version["source_path"] = absolute
                     self.bible_versions.append(version)
+                else:
+                    self._unavailable_bibles.append((name, path))
 
         self.discover_media_files()
         self.discover_bible_files()
@@ -469,6 +491,10 @@ class DataStorageMixin:
                     "INSERT OR IGNORE INTO media_library(path) VALUES (?)",
                     (self.relative_to_data_root(path),),
                 )
+            conn.executemany(
+                "INSERT OR IGNORE INTO media_library(path) VALUES (?)",
+                [(path,) for path in getattr(self, "_unavailable_media", [])],
+            )
             conn.execute("DELETE FROM songs")
             for song in self.songs:
                 stored_song = self.relativize_song_paths(song)
@@ -477,6 +503,10 @@ class DataStorageMixin:
                     "VALUES (?, ?, CURRENT_TIMESTAMP)",
                     (stored_song.get("title", "Sem título"), json.dumps(stored_song, ensure_ascii=False)),
                 )
+            conn.executemany(
+                "INSERT OR IGNORE INTO songs(title, data_json) VALUES (?, ?)",
+                getattr(self, "_unreadable_songs", []),
+            )
             conn.execute("DELETE FROM bibles")
             for version in self.bible_versions:
                 source_path = version.get("source_path", "")
@@ -486,6 +516,10 @@ class DataStorageMixin:
                         "VALUES (?, ?, CURRENT_TIMESTAMP)",
                         (version.get("name", "Bíblia"), self.relative_to_data_root(source_path)),
                     )
+            conn.executemany(
+                "INSERT OR IGNORE INTO bibles(name, path) VALUES (?, ?)",
+                getattr(self, "_unavailable_bibles", []),
+            )
             conn.commit()
 
     def refresh_all_lists(self):
@@ -504,5 +538,24 @@ class DataStorageMixin:
 
     @staticmethod
     def save_json_file(filename, data):
-        with open(filename, "w", encoding="utf-8") as file:
-            json.dump(data, file, ensure_ascii=False, indent=2)
+        """Write to a temporary file first, so a failure keeps the previous one."""
+        partial = filename + ".part"
+        try:
+            with open(partial, "w", encoding="utf-8") as file:
+                json.dump(data, file, ensure_ascii=False, indent=2)
+                file.flush()
+                os.fsync(file.fileno())
+            os.replace(partial, filename)
+        except BaseException:
+            if os.path.exists(partial):
+                os.remove(partial)
+            raise
+
+    @staticmethod
+    def read_text_file(filename):
+        try:
+            with open(filename, "r", encoding="utf-8") as file:
+                return file.read()
+        except UnicodeDecodeError:
+            with open(filename, "r", encoding="latin-1") as file:
+                return file.read()

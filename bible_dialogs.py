@@ -581,6 +581,8 @@ class BibleNavigatorDialog(QDialog):
         self.reference_label = QLabel("—")
         self.reference_label.setStyleSheet("color: #d7d7d7;")
         self.verse_list = QListWidget()
+        # Needed to select and project a range such as "João 3:16-18".
+        self.verse_list.setSelectionMode(QListWidget.ExtendedSelection)
         self.verse_list.itemClicked.connect(self.handle_verse_item_clicked)
         self.verse_list.itemDoubleClicked.connect(lambda _item: self.project_selected_verse_live())
         left.addWidget(title)
@@ -989,6 +991,7 @@ class BibleNavigatorDialog(QDialog):
             "book": book.get("name"),
             "chapter": int(chapter.get("number", 1)),
             "verse": first,
+            "last_verse": last,
         }
         return {
             "type": "text",

@@ -67,7 +67,9 @@ class ProjectionWindow(QWidget):
     def set_panel_sizes(self, panel_sizes):
         self.set_panel_count(len(panel_sizes))
         for media_widget, (width, height) in zip(self.media_widgets, panel_sizes):
-            media_widget.set_panel_size(width, height)
+            # Resizing reloads the panel content and restarts video backgrounds.
+            if (media_widget.panel_width, media_widget.panel_height) != (int(width), int(height)):
+                media_widget.set_panel_size(width, height)
 
         self.update_projection_size()
 

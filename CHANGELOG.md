@@ -7,6 +7,30 @@ Formato: [Keep a Changelog](https://keepachangelog.com/), milestones v40 → v57
 
 ---
 
+## [Não lançado / Unreleased] — Correções da auditoria de 12/2026 / December 2026 audit fixes
+
+### 🇧🇷 PT-BR
+- **Músicas**: importar/exportar `.txt` e importar `.json` voltaram a funcionar; título repetido pergunta antes de substituir; fundo por slide é gravado; um arquivo ruim em `songs/` não impede a abertura.
+- **Projeção**: blackout por parte não é mais desfeito por troca de conteúdo; só a parte alterada é recarregada; seta não recarrega o mesmo texto várias vezes.
+- **Vídeo**: repetição no fim (vídeo e fundo de texto) reinicia o VLC com `stop()` + `play()`; pausar duas vezes não volta a tocar.
+- **Cópia e backup**: cancelar não trava nem derruba o programa; arquivo incompleto não fica na biblioteca; backup não inclui os backups anteriores.
+- **Bíblia**: abreviação `Jo` é João; intervalos de versículos podem ser selecionados e projetados.
+- **Layout, culto e biblioteca**: layout mantido com o projetor desligado; "Novo culto" confirma; arquivos JSON gravados de forma atômica; itens temporariamente indisponíveis não são apagados do banco.
+- **Dependência**: `PyQt5 5.15.12` excluído (fecha ao criar `QApplication` no Windows).
+- **Testes**: `python -m pytest tests` (não usa dados do usuário, Registro nem VLC).
+
+### 🇺🇸 English
+- **Songs**: `.txt` import/export and `.json` import work again; a repeated title asks before replacing; per-slide backgrounds are saved; one bad file in `songs/` no longer prevents startup.
+- **Projection**: per-part blackout is no longer undone by content changes; only the changed part is reloaded; an arrow key no longer reloads the same text several times.
+- **Video**: looping (video and text background) restarts VLC with `stop()` + `play()`; pausing twice no longer resumes.
+- **Copy and backup**: cancelling neither freezes nor crashes the program; incomplete files do not stay in the library; a backup leaves out previous backups.
+- **Bible**: the `Jo` abbreviation is John; verse ranges can be selected and projected.
+- **Layout, service and library**: layout kept while the projector is unplugged; "New service" asks first; JSON files are written atomically; temporarily unavailable items are not deleted from the database.
+- **Dependency**: `PyQt5 5.15.12` excluded (crashes when creating `QApplication` on Windows).
+- **Tests**: `python -m pytest tests` (no user data, Registry or VLC).
+
+---
+
 ## [v57.2] — 2026-05-17 — Finalização da auditoria / Audit follow-up
 
 ### 🇧🇷 PT-BR

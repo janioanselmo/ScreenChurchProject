@@ -112,12 +112,18 @@ class BibleLibraryMixin:
         ]
         """
         normalized_books = []
+        previous_abbrev = ""
         for book in data:
             if not isinstance(book, dict):
                 continue
 
             abbrev = str(book.get("abbrev", "")).strip()
             book_name = book.get("name") or book.get("book")
+            # "Jo" is João, except in files that write Jó without the accent:
+            # there the book comes right after Ester.
+            if not book_name and abbrev.lower() == "jo" and previous_abbrev == "et":
+                book_name = "Jó"
+            previous_abbrev = abbrev.lower()
             book_name = book_name or self.bible_book_name_from_abbrev(abbrev)
             chapters = book.get("chapters", [])
 
@@ -260,7 +266,7 @@ class BibleLibraryMixin:
             "ne": "Neemias",
             "et": "Ester",
             "jó": "Jó",
-            "jo": "Jó",
+            "jo": "João",
             "sl": "Salmos",
             "pv": "Provérbios",
             "ec": "Eclesiastes",
