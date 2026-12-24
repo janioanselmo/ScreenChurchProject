@@ -11,15 +11,71 @@ from __future__ import annotations
 import os
 import re
 import shutil
+import threading
 import urllib.request
+import zipfile
 
-from PyQt5.QtCore import QObject, QThread, Qt, pyqtSignal
-from PyQt5.QtWidgets import QMessageBox, QProgressDialog
+from PyQt5.QtCore import QEventLoop, QObject, QThread, Qt, pyqtSignal
+from PyQt5.QtWidgets import QMessageBox, QProgressDialog, QPushButton
 
 from error_handler import log_warning
 
 
 _CHUNK_BYTES = 4 * 1024 * 1024
+
+
+def _remove_partial(path: str) -> None:
+    try:
+        if os.path.exists(path):
+            os.remove(path)
+    except OSError as cleanup_error:
+        log_warning(f"Falha ao remover arquivo parcial {path}: {cleanup_error}")
+
+
+def _run_file_worker(parent, worker, dialog) -> dict:
+    """Run a cancellable file worker on a QThread until it has really finished.
+
+    The local event loop only ends with the thread, so cancelling never blocks
+    the UI and a running QThread is never destroyed (that aborts the process).
+    """
+    thread = QThread(parent)
+    worker.moveToThread(thread)
+    loop = QEventLoop()
+    result = {"path": None, "error": None}
+
+    def _on_finished(path: str) -> None:
+        result["path"] = path
+        thread.quit()
+
+    def _on_failed(message: str) -> None:
+        result["error"] = message
+        thread.quit()
+
+    def _on_cancel() -> None:
+        # Called in the UI thread; the worker checks the event between chunks.
+        worker.cancel()
+        # Disabled, not removed: this runs inside the button's own signal.
+        for button in dialog.findChildren(QPushButton):
+            button.setEnabled(False)
+        dialog.setLabelText("Cancelando…")
+        dialog.show()
+
+    thread.started.connect(worker.run)
+    worker.finished.connect(_on_finished)
+    worker.failed.connect(_on_failed)
+    dialog.canceled.connect(_on_cancel)
+    thread.finished.connect(loop.quit)
+    thread.finished.connect(worker.deleteLater)
+
+    dialog.show()
+    thread.start()
+    loop.exec_()
+    thread.wait()
+    thread.deleteLater()
+    dialog.canceled.disconnect(_on_cancel)
+    dialog.close()
+    dialog.deleteLater()
+    return result
 
 
 class _CopyWorker(QObject):
@@ -31,19 +87,23 @@ class _CopyWorker(QObject):
         super().__init__()
         self.source = source
         self.destination = destination
-        self._cancelled = False
+        self._cancelled = threading.Event()
 
     def cancel(self) -> None:
-        self._cancelled = True
+        """Thread-safe: may be called while run() is busy in another thread."""
+        self._cancelled.set()
 
     def run(self) -> None:
+        # Copy under a temporary name: an incomplete video must never look like
+        # a library file, even if the disk fills up or the program is closed.
+        partial = self.destination + ".part"
         try:
             size = os.path.getsize(self.source) or 1
             copied = 0
             last_percent = -1
-            with open(self.source, "rb") as src, open(self.destination, "wb") as dst:
+            with open(self.source, "rb") as src, open(partial, "wb") as dst:
                 while True:
-                    if self._cancelled:
+                    if self._cancelled.is_set():
                         break
                     chunk = src.read(_CHUNK_BYTES)
                     if not chunk:
@@ -54,22 +114,18 @@ class _CopyWorker(QObject):
                     if percent != last_percent:
                         last_percent = percent
                         self.progress.emit(percent)
-            if self._cancelled:
-                try:
-                    os.remove(self.destination)
-                except OSError as cleanup_error:
-                    log_warning(
-                        f"Falha ao remover arquivo parcial de cópia "
-                        f"{self.destination}: {cleanup_error}"
-                    )
+            if self._cancelled.is_set():
+                _remove_partial(partial)
                 self.failed.emit("Cópia cancelada pelo operador.")
                 return
             try:
-                shutil.copystat(self.source, self.destination)
+                shutil.copystat(self.source, partial)
             except OSError:
                 pass
+            os.replace(partial, self.destination)
             self.finished.emit(self.destination)
-        except OSError as error:
+        except Exception as error:
+            _remove_partial(partial)
             self.failed.emit(str(error))
 
 
@@ -112,32 +168,9 @@ def copy_file_to_folder(parent, source: str, destination_folder: str, *,
     dialog.setAutoReset(False)
     dialog.setValue(0)
 
-    thread = QThread(parent)
     worker = _CopyWorker(source, destination)
-    worker.moveToThread(thread)
-
-    result = {"path": None, "error": None}
-
-    def _on_finished(path: str) -> None:
-        result["path"] = path
-        thread.quit()
-
-    def _on_failed(message: str) -> None:
-        result["error"] = message
-        thread.quit()
-
-    thread.started.connect(worker.run)
     worker.progress.connect(dialog.setValue)
-    worker.finished.connect(_on_finished)
-    worker.failed.connect(_on_failed)
-    dialog.canceled.connect(worker.cancel)
-    thread.finished.connect(dialog.reset)
-    thread.finished.connect(worker.deleteLater)
-
-    thread.start()
-    dialog.exec_()
-    thread.wait(10_000)
-    thread.deleteLater()
+    result = _run_file_worker(parent, worker, dialog)
 
     if result["error"]:
         log_warning(f"Falha ao copiar {source} -> {destination}: {result['error']}")
@@ -150,30 +183,77 @@ class _ArchiveWorker(QObject):
     finished = pyqtSignal(str)
     failed = pyqtSignal(str)
 
-    def __init__(self, base_name: str, root_dir: str):
+    def __init__(self, base_name: str, root_dir: str, exclude_dirs=()):
         super().__init__()
-        self.base_name = base_name
+        self.destination = base_name + ".zip"
         self.root_dir = root_dir
+        self.exclude_dirs = {os.path.normcase(os.path.abspath(d)) for d in exclude_dirs}
+        self._cancelled = threading.Event()
+
+    def cancel(self) -> None:
+        """Thread-safe: may be called while run() is busy in another thread."""
+        self._cancelled.set()
 
     def run(self) -> None:
+        partial = self.destination + ".part"
+        # The archive may be saved inside the folder being archived: skip the
+        # file being written and the previous version it replaces.
+        skip = {os.path.normcase(os.path.abspath(p)) for p in (partial, self.destination)}
         try:
-            path = shutil.make_archive(self.base_name, "zip", self.root_dir)
-            self.finished.emit(path)
-        except OSError as error:
+            with zipfile.ZipFile(partial, "w", zipfile.ZIP_DEFLATED) as archive:
+                for folder, dirs, files in os.walk(self.root_dir):
+                    dirs[:] = sorted(
+                        d for d in dirs
+                        if os.path.normcase(os.path.abspath(os.path.join(folder, d))) not in self.exclude_dirs
+                    )
+                    if folder != self.root_dir:
+                        archive.write(folder, os.path.relpath(folder, self.root_dir))
+                    for name in sorted(files):
+                        path = os.path.join(folder, name)
+                        if os.path.normcase(os.path.abspath(path)) in skip:
+                            continue
+                        if not self._add_file(archive, path):
+                            break
+                    if self._cancelled.is_set():
+                        break
+            if self._cancelled.is_set():
+                _remove_partial(partial)
+                self.failed.emit("Backup cancelado pelo operador.")
+                return
+            os.replace(partial, self.destination)
+            self.finished.emit(self.destination)
+        except Exception as error:
+            _remove_partial(partial)
             self.failed.emit(str(error))
+
+    def _add_file(self, archive, path: str) -> bool:
+        """Add one file in chunks; False when the operator cancelled."""
+        info = zipfile.ZipInfo.from_file(
+            path, os.path.relpath(path, self.root_dir), strict_timestamps=False
+        )
+        info.compress_type = zipfile.ZIP_DEFLATED
+        with open(path, "rb") as src, archive.open(info, "w") as dst:
+            while not self._cancelled.is_set():
+                chunk = src.read(_CHUNK_BYTES)
+                if not chunk:
+                    return True
+                dst.write(chunk)
+        return False
 
 
 def make_archive_in_background(parent, base_name: str, root_dir: str, *,
+                               exclude_dirs=(),
                                title: str = "Criando backup") -> str | None:
-    """Run shutil.make_archive on a QThread with an indeterminate progress dialog.
+    """Zip root_dir on a QThread with an indeterminate, cancellable dialog.
 
     ZIP creation for a multi-GB ScreenChurchData folder takes long enough to
     freeze the UI synchronously; Windows can flag the app as "not responding".
-    Returns the resulting archive path, or None on failure.
+    Folders in exclude_dirs (previous backups) are left out.
+    Returns the resulting archive path, or None on cancel/failure.
     """
     dialog = QProgressDialog(
         "Compactando dados em ZIP. Isto pode levar alguns minutos…",
-        None,
+        "Cancelar",
         0,
         0,  # 0/0 = indeterminate (busy) bar
         parent,
@@ -183,32 +263,8 @@ def make_archive_in_background(parent, base_name: str, root_dir: str, *,
     dialog.setMinimumDuration(0)
     dialog.setAutoClose(True)
     dialog.setAutoReset(False)
-    dialog.setCancelButton(None)  # make_archive cannot be cancelled mid-flight
 
-    thread = QThread(parent)
-    worker = _ArchiveWorker(base_name, root_dir)
-    worker.moveToThread(thread)
-
-    result = {"path": None, "error": None}
-
-    def _on_finished(path: str) -> None:
-        result["path"] = path
-        thread.quit()
-
-    def _on_failed(message: str) -> None:
-        result["error"] = message
-        thread.quit()
-
-    thread.started.connect(worker.run)
-    worker.finished.connect(_on_finished)
-    worker.failed.connect(_on_failed)
-    thread.finished.connect(dialog.reset)
-    thread.finished.connect(worker.deleteLater)
-
-    thread.start()
-    dialog.exec_()
-    thread.wait(30_000)
-    thread.deleteLater()
+    result = _run_file_worker(parent, _ArchiveWorker(base_name, root_dir, exclude_dirs), dialog)
 
     if result["error"]:
         log_warning(f"Falha ao criar backup em {base_name}: {result['error']}")

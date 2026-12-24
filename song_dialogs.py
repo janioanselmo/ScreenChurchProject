@@ -523,9 +523,10 @@ class OnlineSongSearchDialog(QDialog):
         if not song:
             return
         dialog = SongEditorDialog(self.main_window, song)
-        if dialog.exec_() == QDialog.Accepted:
-            self.main_window.save_song_data(dialog.song_data())
-            self.accept()
+        while dialog.exec_() == QDialog.Accepted:
+            if self.main_window.save_song_data(dialog.song_data()):
+                self.accept()
+                break
 
     def handle_result_double_click(self):
         """Load the selected online result directly into the song editor.
@@ -623,8 +624,8 @@ class OnlineSongSearchDialog(QDialog):
         song = self.validate_current_song_form(require_lyrics=True)
         if not song:
             return
-        self.main_window.save_song_data(song)
-        self.accept()
+        if self.main_window.save_song_data(song):
+            self.accept()
 
     def blocks_from_text(self, text):
         blocks = []

@@ -33,8 +33,10 @@ class SongLibraryMixin:
 
     def open_new_song_editor(self):
         dialog = SongEditorDialog(self, {})
-        if dialog.exec_() == QDialog.Accepted:
-            self.save_song_data(dialog.song_data())
+        # If the save is refused, reopen the editor with the typed content.
+        while dialog.exec_() == QDialog.Accepted:
+            if self.save_song_data(dialog.song_data()):
+                break
 
     def open_current_song_editor(self):
         song = self.selected_song_from_list()
@@ -42,14 +44,20 @@ class SongLibraryMixin:
             QMessageBox.information(self, "Música", "Selecione uma música para editar.")
             return
         dialog = SongEditorDialog(self, song)
-        if dialog.exec_() == QDialog.Accepted:
-            self.save_song_data(dialog.song_data(), previous_title=song.get("title"))
+        while dialog.exec_() == QDialog.Accepted:
+            if self.save_song_data(dialog.song_data(), previous_title=song.get("title")):
+                break
 
     def save_song_data(self, song, previous_title=None):
+        """Save a song. Returns False when nothing was saved."""
         song = self.normalize_song_data(song)
         if not song or not song.get("title"):
             QMessageBox.warning(self, "Música", "A música não possui título válido.")
-            return
+            return False
+        title = song["title"]
+        if title != previous_title and any(s.get("title") == title for s in self.songs):
+            if not self.confirm_song_replacement([title]):
+                return False
         remove_titles = {song.get("title")}
         if previous_title:
             remove_titles.add(previous_title)
@@ -67,6 +75,7 @@ class SongLibraryMixin:
                 self.load_song_to_form(item)
                 break
         self.show_status_message(f"Música salva: {song['title']}", 4000)
+        return True
 
     def new_song(self):
         self._updating_song_form = True
@@ -278,7 +287,10 @@ class SongLibraryMixin:
         self.update_song_slides_from_raw()
 
     def save_song_from_form(self):
-        self.save_song_data(self.current_song_data_from_form())
+        self.save_song_data(
+            self.current_song_data_from_form(),
+            previous_title=self.selected_song_from_list().get("title"),
+        )
 
     def delete_current_song(self):
         song = self.selected_song_from_list()
@@ -476,6 +488,7 @@ class SongLibraryMixin:
         raw_lyrics = str(song.get("lyrics") or song.get("letra") or "").strip()
         raw_sections = song.get("sections") or song.get("slides") or song.get("trechos") or []
         lyric_sections = []
+        opening_background = None
 
         if isinstance(raw_sections, list):
             for index, section in enumerate(raw_sections, start=1):
@@ -488,7 +501,9 @@ class SongLibraryMixin:
                     name = f"Slide {index}"
                     text = str(section).strip()
                 candidate = {"name": name, "text": text, "background": background}
-                if text and not self.is_song_title_slide(normalized_base, candidate):
+                if text and self.is_song_title_slide(normalized_base, candidate):
+                    opening_background = opening_background or background
+                elif text:
                     lyric_sections.append(candidate)
         elif isinstance(raw_sections, dict):
             for index, (name, text) in enumerate(raw_sections.items(), start=1):
@@ -498,8 +513,17 @@ class SongLibraryMixin:
                     lyric_sections.append(candidate)
 
         if raw_lyrics:
+            # The slides come from the lyrics; each one keeps the background of the
+            # received slide with the same text (repeated choruses, in order).
+            backgrounds = {}
+            for section in lyric_sections:
+                backgrounds.setdefault(section["text"], []).append(section["background"])
             lyric_sections = [
-                {"name": f"Slide {index + 2}", "text": block, "background": None}
+                {
+                    "name": f"Slide {index + 2}",
+                    "text": block,
+                    "background": backgrounds[block].pop(0) if backgrounds.get(block) else None,
+                }
                 for index, block in enumerate(self.lyrics_blocks_from_text(raw_lyrics))
                 if block.strip().lower() != self.song_title_author_text(normalized_base).strip().lower()
             ] or lyric_sections
@@ -509,7 +533,7 @@ class SongLibraryMixin:
         opening_text = self.song_title_author_text(normalized_base)
         sections = []
         if opening_text:
-            sections.append({"name": "Abertura", "text": opening_text, "background": None})
+            sections.append({"name": "Abertura", "text": opening_text, "background": opening_background})
         for index, section in enumerate(lyric_sections, start=2):
             sections.append(
                 {
@@ -543,6 +567,133 @@ class SongLibraryMixin:
             "sections": sections,
         }
 
+    def parse_song_txt(self, text, default_title="Música importada"):
+        """Parse a plain-text song.
+
+        Metadata lines may appear at the top, even empty ones ("Tom:"). After that,
+        blank lines split slides.
+        Bracket labels like [Refrão] are accepted and removed from the slide text.
+        """
+        metadata = {
+            "title": "",
+            "artist": "",
+            "author": "",
+            "key": "",
+            "bpm": "",
+            "notes": "",
+            "copyright": "",
+        }
+        metadata_patterns = {
+            "title": r"^(título|titulo|title|música|musica|song)\s*:\s*(.*)$",
+            "artist": r"^(artista|artist|cantor|banda)\s*:\s*(.*)$",
+            "author": r"^(autor|author|composer|compositor)\s*:\s*(.*)$",
+            "key": r"^(tom|key)\s*:\s*(.*)$",
+            "bpm": r"^(bpm|tempo)\s*:\s*(.*)$",
+            "notes": r"^(anotação|anotacao|notes?)\s*:\s*(.*)$",
+            "copyright": r"^(copyright|direitos)\s*:\s*(.*)$",
+        }
+        body_lines = []
+        reading_body = False
+        for raw_line in text.lstrip("\ufeff").splitlines():
+            line = raw_line.rstrip()
+            matched_metadata = False
+            if not reading_body:
+                for key, pattern in metadata_patterns.items():
+                    match = re.match(pattern, line, flags=re.IGNORECASE)
+                    if match:
+                        metadata[key] = match.group(2).strip()
+                        matched_metadata = True
+                        break
+            if matched_metadata:
+                continue
+            if line.strip():
+                reading_body = True
+            if reading_body:
+                body_lines.append(line)
+        raw_lyrics = "\n".join(body_lines).strip()
+        cleaned_blocks = []
+        for block in self.lyrics_blocks_from_text(raw_lyrics):
+            lines = block.splitlines()
+            if lines and re.match(r"^\s*\[(.+?)\]\s*$", lines[0]):
+                lines = lines[1:]
+            cleaned = "\n".join(lines).strip()
+            if cleaned:
+                cleaned_blocks.append(cleaned)
+        if not metadata["title"]:
+            metadata["title"] = os.path.splitext(os.path.basename(default_title))[0]
+        song = {
+            **metadata,
+            "lyrics": "\n\n".join(cleaned_blocks),
+            "sections": [
+                {"name": f"Slide {index}", "text": block, "background": None}
+                for index, block in enumerate(cleaned_blocks, start=1)
+            ],
+        }
+        return self.normalize_song_data(song)
+
+    def song_to_txt(self, song):
+        lines = [
+            f"Título: {song.get('title', '')}",
+            f"Artista: {song.get('artist', '')}",
+            f"Autor: {song.get('author', '')}",
+            f"Tom: {song.get('key', '')}",
+            f"BPM: {song.get('bpm', '')}",
+            f"Anotação: {song.get('notes', '')}",
+            f"Copyright: {song.get('copyright', '')}",
+            "",
+        ]
+        lyrics = song.get("lyrics") or "\n\n".join(
+            section.get("text", "") for section in song.get("sections", []) if section.get("text")
+        )
+        lines.append(lyrics.strip())
+        return "\n".join(lines).strip() + "\n"
+
+    def upsert_imported_songs(self, songs):
+        """Add imported songs; asks before replacing titles already registered."""
+        incoming = {}
+        repeated = 0
+        for song in songs:
+            normalized = self.normalize_song_data(song)
+            if not normalized:
+                continue
+            if normalized["title"] in incoming:
+                repeated += 1
+                continue
+            incoming[normalized["title"]] = normalized
+        if not incoming:
+            return 0
+
+        existing = [title for title in incoming if any(s.get("title") == title for s in self.songs)]
+        if existing and not self.confirm_song_replacement(existing):
+            for title in existing:
+                del incoming[title]
+        self.songs = [s for s in self.songs if s.get("title") not in incoming]
+        self.songs.extend(incoming.values())
+        self.songs.sort(key=lambda item: item.get("title", "").lower())
+        if incoming:
+            self.save_local_libraries()
+            self.refresh_song_list()
+        message = f"{len(incoming)} música(s) importada(s)."
+        if repeated:
+            message += f" {repeated} ignorada(s) por título repetido no arquivo."
+        self.show_status_message(message, 5000)
+        # Refused replacements still count: the file did have valid songs.
+        return len(incoming) or len(existing)
+
+    def confirm_song_replacement(self, titles):
+        names = "\n".join(f"- {title}" for title in titles[:10])
+        if len(titles) > 10:
+            names += f"\n… e mais {len(titles) - 10}"
+        answer = QMessageBox.question(
+            self,
+            "Música já cadastrada",
+            f"Já existe música com este título:\n{names}\n\n"
+            "Substituir pela nova? A anterior será apagada.",
+            QMessageBox.Yes | QMessageBox.No,
+            QMessageBox.No,
+        )
+        return answer == QMessageBox.Yes
+
     def import_songs_json(self):
         filename, _ = QFileDialog.getOpenFileName(self, "Importar músicas", "", "JSON (*.json)")
         if not filename:
@@ -551,7 +702,7 @@ class SongLibraryMixin:
         try:
             with open(filename, "r", encoding="utf-8") as file:
                 data = json.load(file)
-            songs = data.get("songs", data if isinstance(data, list) else [])
+            songs = data if isinstance(data, list) else data.get("songs", [])
             imported = self.upsert_imported_songs(songs)
             if not imported:
                 QMessageBox.information(
@@ -592,18 +743,9 @@ class SongLibraryMixin:
         errors = []
         for filename in filenames:
             try:
-                with open(filename, "r", encoding="utf-8") as file:
-                    song = self.parse_song_txt(file.read(), filename)
+                song = self.parse_song_txt(self.read_text_file(filename), filename)
                 if song:
                     songs.append(song)
-            except UnicodeDecodeError:
-                try:
-                    with open(filename, "r", encoding="latin-1") as file:
-                        song = self.parse_song_txt(file.read(), filename)
-                    if song:
-                        songs.append(song)
-                except OSError as error:
-                    errors.append(f"{os.path.basename(filename)}: {error}")
             except OSError as error:
                 errors.append(f"{os.path.basename(filename)}: {error}")
         imported = self.upsert_imported_songs(songs)

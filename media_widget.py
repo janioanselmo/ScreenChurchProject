@@ -574,7 +574,7 @@ class MediaWidget(QWidget):
 
         if was_playing:
             try:
-                self.vlc_player.pause()
+                self.vlc_player.set_pause(1)
             except Exception:
                 pass
 
@@ -587,7 +587,7 @@ class MediaWidget(QWidget):
                 if was_playing:
                     self.vlc_player.play()
                 else:
-                    self.vlc_player.pause()
+                    self.vlc_player.set_pause(1)
             except Exception:
                 pass
             self.update_overlay_text()
@@ -623,7 +623,7 @@ class MediaWidget(QWidget):
             self.set_muted(self._muted)
             QTimer.singleShot(120, lambda: self.vlc_player.set_time(position_ms))
             if not should_play:
-                QTimer.singleShot(180, self.vlc_player.pause)
+                QTimer.singleShot(180, lambda player=self.vlc_player: player.set_pause(1))
             QTimer.singleShot(220, self.update_overlay_text)
 
         QTimer.singleShot(40, restart)
@@ -778,7 +778,8 @@ class MediaWidget(QWidget):
         if self.current_type != "video":
             return
         if self.current_backend == "vlc" and self.vlc_player:
-            self.vlc_player.pause()
+            # libVLC pause() toggles; set_pause(1) always pauses.
+            self.vlc_player.set_pause(1)
             self.update_overlay_text()
             return
         self.media_player.pause()
@@ -850,7 +851,10 @@ class MediaWidget(QWidget):
         self.panel_height = int(height)
         self.setFixedSize(self.panel_width, self.panel_height)
         if self.current_type == "image" and self.current_path:
+            blackout = self.blackout_enabled
             self.load_image(self.current_path)
+            if blackout:
+                self.set_blackout(True)
         elif self.current_type == "text":
             self.apply_text_background()
             self.refresh_text_label()
@@ -966,14 +970,30 @@ class MediaWidget(QWidget):
             self.mediaError.emit(message)
         self.update_overlay_text()
 
+    @staticmethod
+    def _restart_vlc_player(player):
+        """Replay from the beginning. In the Ended state libVLC ignores
+        set_time()/play(); only stop() makes the media playable again."""
+        player.stop()
+        player.play()
+
     def poll_video_status(self):
+        if self.current_type == "text":
+            if (
+                vlc
+                and self.bg_vlc_player
+                and self.text_background_type == "video"
+                and self.bg_vlc_player.get_state() == vlc.State.Ended
+            ):
+                self._restart_vlc_player(self.bg_vlc_player)
+            return
         if self.current_type != "video":
             return
         if self.current_backend == "vlc" and self.vlc_player:
             state = self.vlc_player.get_state()
             if vlc and state == vlc.State.Ended and self.loop_enabled:
-                self.vlc_player.set_time(0)
-                self.vlc_player.play()
+                self._restart_vlc_player(self.vlc_player)
+                self.set_muted(self._muted, force=True)
             elif vlc and state == vlc.State.Error:
                 message = self.build_error_message(
                     extra_detail=(
@@ -985,11 +1005,6 @@ class MediaWidget(QWidget):
                 if message != self._last_error_message:
                     self._last_error_message = message
                     self.mediaError.emit(message)
-        if self.current_type == "text" and self.bg_vlc_player and vlc:
-            state = self.bg_vlc_player.get_state()
-            if state == vlc.State.Ended:
-                self.bg_vlc_player.set_time(0)
-                self.bg_vlc_player.play()
         self.notify_status_changed()
 
     def notify_status_changed(self, *_args):
@@ -997,7 +1012,9 @@ class MediaWidget(QWidget):
         self.update_overlay_text()
 
     def is_playing(self):
-        if self.current_type != "video" or self.blackout_enabled:
+        # Blackout only hides the image. Reporting it as "stopped" made the
+        # projection sync replay and seek the hidden video at every tick.
+        if self.current_type != "video":
             return False
         if self.current_backend == "vlc" and self.vlc_player:
             return bool(self.vlc_player.is_playing())
