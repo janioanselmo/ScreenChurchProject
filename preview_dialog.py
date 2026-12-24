@@ -16,7 +16,7 @@ class PreviewDialog(QDialog):
     def __init__(self, filepath, parent=None):
         super().__init__(parent)
 
-        self.setWindowTitle("Pre-visualizacao")
+        self.setWindowTitle("Pré-visualização")
         self.setMinimumSize(520, 360)
 
         layout = QVBoxLayout(self)
@@ -27,7 +27,7 @@ class PreviewDialog(QDialog):
             QDialogButtonBox.Ok | QDialogButtonBox.Cancel,
             parent=self,
         )
-        buttons.button(QDialogButtonBox.Ok).setText("Enviar para o painel")
+        buttons.button(QDialogButtonBox.Ok).setText("Carregar na prévia")
         buttons.button(QDialogButtonBox.Cancel).setText("Cancelar")
         buttons.accepted.connect(self.accept)
         buttons.rejected.connect(self.reject)
@@ -35,11 +35,11 @@ class PreviewDialog(QDialog):
 
     def build_details(self, filepath):
         extension = os.path.splitext(filepath)[1].lower()
-        kind = "Imagem" if extension in IMAGE_EXTENSIONS else "Video"
+        kind = "Imagem" if extension in IMAGE_EXTENSIONS else "Vídeo"
 
         label = QLabel(
             f"{kind} selecionada\n{os.path.basename(filepath)}\n"
-            "Ao confirmar, a midia entra no painel escolhido."
+            "Ao confirmar, a mídia entra na prévia. O telão não muda."
         )
         label.setAlignment(Qt.AlignCenter)
         label.setWordWrap(True)
@@ -67,8 +67,8 @@ class PreviewDialog(QDialog):
                 return label
 
         label = QLabel(
-            f"Pre-visualizacao de video\n{os.path.basename(filepath)}\n"
-            "O video vai iniciar quando for enviado para o painel."
+            f"Pré-visualização de vídeo\n{os.path.basename(filepath)}\n"
+            "O vídeo começa ao entrar na prévia."
         )
         label.setAlignment(Qt.AlignCenter)
         label.setWordWrap(True)

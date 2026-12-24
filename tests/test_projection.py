@@ -84,6 +84,7 @@ def test_blackout_survives_changes_in_any_part(live, images):
     live.load_panel_media(1, images[0], announce=False)
     live.move_playlist(1, 1)
     live.load_panel_media(0, images[1], announce=False)
+    live.send_panel_to_live(0)
     assert targets(live)[0].blackout_enabled
     assert targets(live)[0].stacked.currentWidget() is targets(live)[0].blackout_label
     assert targets(live)[0].current_path.endswith("b.png")
@@ -223,7 +224,7 @@ def test_layout_is_kept_without_the_projector(make_window, monkeypatch, boxes):
     assert not boxes
     window.toggle_fullscreen()
     assert not window.is_projection_active()
-    assert "ultrapassa" in boxes[0][1]
+    assert "não está ligado" in boxes[0][1]
 
 
 # --- Bible ----------------------------------------------------------------

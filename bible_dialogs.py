@@ -1130,7 +1130,7 @@ class BibleNavigatorDialog(QDialog):
     def send_selected_live(self):
         """Compatibility method: Bible actions prepare preview only.
 
-        Use the main toolbar buttons ⬆ or ⬆⬆ to send content live.
+        Use the "Enviar ao telão" button of the part to send it live.
         """
         self.load_selected_preview()
 

@@ -1,7 +1,41 @@
-from PyQt5.QtCore import Qt, pyqtSignal
+from PyQt5.QtCore import QRect, QTimer, Qt, pyqtSignal
+from PyQt5.QtGui import QColor, QFont, QPainter, QPen
 from PyQt5.QtWidgets import QHBoxLayout, QWidget
 
 from media_widget import MediaWidget
+
+
+class OutputTestPattern(QWidget):
+    """Border, number and size of every part, painted over the projection."""
+
+    COLORS = ("#00695c", "#283593", "#6a1b9a", "#ad1457", "#4e342e", "#37474f")
+
+    def __init__(self, parent):
+        super().__init__(parent)
+        # VLC draws on native child windows; only a native widget stays above.
+        self.setAttribute(Qt.WA_NativeWindow, True)
+        self.parts = []
+        self.hide()
+
+    def paintEvent(self, _event):
+        painter = QPainter(self)
+        painter.fillRect(self.rect(), Qt.black)
+        left = 0
+        for index, (width, height) in enumerate(self.parts):
+            area = QRect(left, 0, width, height)
+            left += width
+            painter.fillRect(area, QColor(self.COLORS[index % len(self.COLORS)]))
+            painter.setPen(QPen(Qt.white, 1))
+            painter.drawLine(area.topLeft(), area.bottomRight())
+            painter.drawLine(area.topRight(), area.bottomLeft())
+            painter.setPen(QPen(Qt.white, 6))
+            painter.drawRect(area.adjusted(3, 3, -3, -3))
+            font = QFont("Arial")
+            font.setBold(True)
+            font.setPixelSize(max(12, min(width // 9, height // 6)))
+            painter.setFont(font)
+            painter.drawText(area, Qt.AlignCenter, f"Parte {index + 1}\n{width} × {height}")
+        painter.end()
 
 
 class ProjectionWindow(QWidget):
@@ -27,6 +61,10 @@ class ProjectionWindow(QWidget):
         self.layout.setAlignment(Qt.AlignLeft | Qt.AlignTop)
 
         self.setFocusPolicy(Qt.StrongFocus)
+        self.test_pattern = OutputTestPattern(self)
+        self._test_timer = QTimer(self)
+        self._test_timer.setSingleShot(True)
+        self._test_timer.timeout.connect(self.test_pattern.hide)
         self.set_panel_count(1)
 
     def set_panel_count(self, panel_count):
@@ -77,26 +115,43 @@ class ProjectionWindow(QWidget):
         if not self.media_widgets:
             return
 
-        total_width = sum(
-            media_widget.panel_width for media_widget in self.media_widgets
-        )
-        total_height = max(
-            media_widget.panel_height for media_widget in self.media_widgets
-        )
-        self.setFixedSize(total_width, total_height)
+        geometry = self.output_geometry()
+        if geometry is not None:
+            # Always the whole monitor: smaller parts leave black around them,
+            # never the desktop.
+            self.setFixedSize(geometry.width(), geometry.height())
+        else:
+            self.setFixedSize(
+                sum(widget.panel_width for widget in self.media_widgets),
+                max(widget.panel_height for widget in self.media_widgets),
+            )
         self.update_output_geometry()
 
-    def update_output_geometry(self):
-        if not self.output_screen:
-            return
+    def output_geometry(self):
+        if self.output_screen is None:
+            return None
+        try:
+            return self.output_screen.geometry()
+        except RuntimeError:  # the monitor was unplugged and Qt deleted it
+            self.output_screen = None
+            return None
 
-        geometry = self.output_screen.geometry()
-        self.setGeometry(
-            geometry.x(),
-            geometry.y(),
-            self.width(),
-            self.height(),
-        )
+    def update_output_geometry(self):
+        geometry = self.output_geometry()
+        if geometry is None:
+            return
+        if (self.width(), self.height()) != (geometry.width(), geometry.height()):
+            self.setFixedSize(geometry.width(), geometry.height())
+        self.setGeometry(geometry.x(), geometry.y(), self.width(), self.height())
+        self.test_pattern.setGeometry(0, 0, self.width(), self.height())
+
+    def show_test_pattern(self, duration_ms):
+        self.test_pattern.parts = [(w.panel_width, w.panel_height) for w in self.media_widgets]
+        self.test_pattern.setGeometry(0, 0, self.width(), self.height())
+        self.test_pattern.show()
+        self.test_pattern.raise_()
+        self.test_pattern.update()
+        self._test_timer.start(duration_ms)
 
     def show_projection(self):
         """Show the projection surface without starting any player.

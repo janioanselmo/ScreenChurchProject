@@ -49,9 +49,9 @@ Executável + instalador Inno Setup:
 .\build_installer_windows.ps1
 ```
 
-Ou duplo clique em `build_installer_windows.bat`. Saída do instalador: `installer\Output\ScreenChurch_Setup_v1.0.0.exe`.
+Ou duplo clique em `build_installer_windows.bat`. Saída do instalador: `installer\Output\ScreenChurch_Setup_v1.1.0.exe`.
 
-O instalador coloca o programa em `%LOCALAPPDATA%\Programs\ScreenChurch` e cria os dados em `Documentos\ScreenChurchData`. O **VLC 64-bit não é empacotado** — o instalador avisa se ele não estiver presente.
+O instalador coloca o programa em `%LOCALAPPDATA%\Programs\ScreenChurch` . O programa cria os dados em `Documents\ScreenChurchData`, dentro da pasta do usuário, na primeira abertura. O **VLC 64-bit não é empacotado** — o instalador avisa se ele não estiver presente.
 
 ### Arquitetura
 
@@ -61,7 +61,7 @@ O programa procura dados nesta ordem:
 
 1. `ScreenChurchData/` ao lado dos `.py` (modo portátil)
 2. Variável de ambiente `SCREENCHURCH_DATA_DIR`
-3. `Documentos/ScreenChurchData`
+3. `Documents/ScreenChurchData` na pasta do usuário (não a do OneDrive)
 
 Estrutura criada automaticamente:
 
@@ -142,26 +142,32 @@ No editor:
 
 Fluxo rápido:
 
-1. Escolher monitor/projetor.
-2. Escolher ou ajustar layout.
+1. Ligar o projetor e clicar em **🔍 Detectar**: escolhe o telão e ajusta as partes à resolução dele. **🎯 Testar** mostra borda, número e tamanho de cada parte na parede.
+2. Dividir o telão com **➕/➖ Parte** ou aplicar um layout.
 3. Em Mídias/Letras/Bíblia/Culto, definir destino.
-4. 👁 prepara prévia. **▶ Projetar** envia ao telão e espelha todas as partes.
+4. 👁 prepara a prévia. **▶ Projetar** (F5) abre o telão com todas as prévias.
+5. Com o telão aberto, **⬆ Enviar ao telão** (Ctrl+Enter) mostra a nova prévia ao público. Antes disso o telão não muda.
 
 Regras importantes:
-- **Preview é a única fonte real de áudio.** A projeção usa player próprio sempre mudo, sincronizado com a prévia.
+- **Só se ouve o que está no telão.** Com o mesmo vídeo na prévia e no telão, o som sai da prévia. Ao preparar outro conteúdo, o vídeo do telão continua com o próprio som e a prévia fica muda até ser enviada.
+- **Tamanho do telão**: as partes ocupam sempre o monitor inteiro, em proporção, em qualquer resolução. Para tamanhos fixos em pixels (painel de LED), desmarque a opção em **⚙ Tamanhos**.
+- **Lista de imagens no telão** continua avançando sozinha. Se outro conteúdo for preparado na mesma parte, ela para na imagem atual.
 - **Blackout por parte** oculta sem pausar/reiniciar vídeo e continua ligado ao trocar conteúdo, mudar item da lista ou usar as setas. Sai pelo próprio botão, por **▶ Projetar** ou por duplo clique em slide/versículo.
 - **Intervalo de versículos** (`João 3:16-18` ou seleção com Shift/Ctrl) vai inteiro ao telão; a seta para frente segue do último versículo.
-- **Projetor desligado ao abrir o programa**: o layout salvo é mantido e volta a valer quando o monitor reaparecer.
+- **Projetor desligado**: o telão fecha, o layout é mantido e volta a valer quando o projetor reaparecer. O programa não projeta no monitor do operador por engano.
 - **Backup** não inclui a pasta `backups/` e pode ser cancelado.
 - **Duplo clique em slide/versículo** projeta diretamente e ativa navegação por setas no que está ao vivo.
 
 ### Atalhos
 
 ```text
-F5/F11      Iniciar/parar projeção
+F5/F11      Abrir/fechar o telão
+Ctrl+Enter  Enviar a parte selecionada ao telão
+F8          Blackout do telão inteiro
+Esc         No telão: fecha a projeção
 Ctrl+B      Abrir Bíblia
 ←/→ ↑/↓     Navegar letra/Bíblia ao vivo
-Esc         Fecha/cancela busca rápida
+Esc         Na busca rápida: fecha/cancela
 Ctrl+,      Ajustes de layout/partes
 Alt+1..9    Selecionar parte
 Ctrl+S      Salvar culto
@@ -246,9 +252,9 @@ Executable + Inno Setup installer:
 .\build_installer_windows.ps1
 ```
 
-Or double-click `build_installer_windows.bat`. Installer output: `installer\Output\ScreenChurch_Setup_v1.0.0.exe`.
+Or double-click `build_installer_windows.bat`. Installer output: `installer\Output\ScreenChurch_Setup_v1.1.0.exe`.
 
-The installer puts the program in `%LOCALAPPDATA%\Programs\ScreenChurch` and creates data in `Documents\ScreenChurchData`. **VLC 64-bit is not bundled** — the installer warns if it is missing.
+The installer puts the program in `%LOCALAPPDATA%\Programs\ScreenChurch` . The program creates its data in `Documents\ScreenChurchData`, inside the user folder, on first start. **VLC 64-bit is not bundled** — the installer warns if it is missing.
 
 ### Architecture
 
@@ -258,7 +264,7 @@ Search order:
 
 1. `ScreenChurchData/` next to the `.py` files (portable mode)
 2. `SCREENCHURCH_DATA_DIR` environment variable
-3. `Documents/ScreenChurchData`
+3. `Documents/ScreenChurchData` in the user folder (not the OneDrive one)
 
 The folder layout matches the PT-BR section above. Logs (including `crash.log`) live under `ScreenChurchData/logs/`.
 
@@ -294,26 +300,32 @@ Saving or importing a song whose title already exists asks before replacing the 
 
 Fast workflow:
 
-1. Pick the projector/monitor.
-2. Pick or adjust a layout.
+1. Turn the projector on and click **🔍 Detectar**: it selects the output and fits the parts to its resolution. **🎯 Testar** shows the border, number and size of each part on the wall.
+2. Split the output with **➕/➖ Parte** or apply a layout.
 3. In Media/Lyrics/Bible/Service, pick the target.
-4. 👁 prepares the preview. **▶ Project** mirrors every part to the output.
+4. 👁 prepares the preview. **▶ Projetar** (F5) opens the output with every preview.
+5. While the output is open, **⬆ Enviar ao telão** (Ctrl+Enter) shows the new preview to the audience. Until then the output does not change.
 
 Important rules:
-- **Preview is the only real audio source.** Projection uses its own muted player, synchronized with preview.
+- **Only what is on the output is heard.** With the same video in preview and output, the sound comes from the preview. While other content is being prepared, the output video keeps its own sound and the preview is silent until sent.
+- **Output size**: the parts always fill the whole monitor, proportionally, at any resolution. For fixed pixel sizes (LED wall), clear the option in **⚙ Tamanhos**.
+- **An image list on the output** keeps advancing by itself. If other content is prepared in the same part, it stays on the current image.
 - **Per-part Blackout** hides without pausing/restarting video and stays on when content, playlist item or slide (arrow keys) changes. It is removed by its own button, by **▶ Project** or by double-clicking a slide/verse.
 - **Verse ranges** (`João 3:16-18` or Shift/Ctrl selection) are projected whole; the forward arrow continues after the last verse.
-- **Projector unplugged at startup**: the saved layout is kept and applies again when the monitor is back.
+- **Projector unplugged**: the output closes, the layout is kept and applies again when the projector is back. The program never projects over the operator's monitor by mistake.
 - **Backup** leaves out the `backups/` folder and can be cancelled.
 - **Double-clicking a slide/verse** auto-projects and enables arrow-key navigation on live content.
 
 ### Shortcuts
 
 ```text
-F5/F11      Start/stop projection
+F5/F11      Open/close the output
+Ctrl+Enter  Send the selected part to the output
+F8          Blackout of the whole output
+Esc         On the output: closes the projection
 Ctrl+B      Open Bible
 ←/→ ↑/↓     Navigate live lyrics/Bible
-Esc         Close/cancel quick search
+Esc         In quick search: close/cancel
 Ctrl+,      Layout/part settings
 Alt+1..9    Select part
 Ctrl+S      Save service

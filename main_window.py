@@ -55,6 +55,7 @@ from constants import (
     IMAGE_SLIDE_INTERVAL_MS,
     LAYOUT_PRESETS_FILENAME,
     MAX_PANEL_COUNT,
+    MIN_PANEL_WIDTH,
     MEDIA_FILE_FILTER,
     ORGANIZATION_NAME,
     PRESET_FILE_EXTENSION,
@@ -70,9 +71,21 @@ from data_storage import DataStorageMixin
 from media_widget import MediaWidget
 from preview_dialog import PreviewDialog
 from projection_settings_dialog import ProjectionSettingsDialog
+from output_layout import fit_sizes, sizes_with_new_part
 from projection_window import ProjectionWindow
 from song_dialogs import OnlineSongSearchDialog
 from song_library import SongLibraryMixin
+
+SEND_TEXT = "⬆ Enviar ao telão"
+OUTPUT_TEST_MS = 6000
+
+
+def named_button(icon, name):
+    """Compact button with the name under the icon."""
+    button = QPushButton(f"{icon}\n{name}")
+    button.setStyleSheet("font-size: 11px; padding: 3px 5px;")
+    return button
+
 
 class MainWindow(
     DataStorageMixin,
@@ -102,6 +115,12 @@ class MainWindow(
         self.layout_presets = []
         self.live_descriptors = []
         self.output_panel_sizes = []
+        # Sizes as the operator defined them; output_panel_sizes is this layout
+        # fitted to the current output when auto_fit is on.
+        self.layout_basis = []
+        self.auto_fit = True
+        # True while the part on the output is the one in the preview.
+        self.live_linked = []
         self.last_media_error_message = ""
         self.selected_panel_index = 0
         self.is_operation_mode = False
@@ -113,6 +132,7 @@ class MainWindow(
         self.bible_text_case = "normal"
         self.active_text_navigation = {}
         self._absent_monitor_index = None
+        self._testing_output = False
 
         self.projection_window = ProjectionWindow()
         self.projection_window.projectionHidden.connect(self.handle_projection_hidden)
@@ -181,6 +201,9 @@ class MainWindow(
         self.add_menu_action(layout_menu, "Editar layout selecionado", self.edit_selected_layout_preset)
         self.add_menu_action(layout_menu, "Aplicar layout selecionado", self.apply_selected_layout_preset)
         self.add_menu_action(layout_menu, "Distribuir igualmente", self.distribute_panels_evenly)
+        layout_menu.addSeparator()
+        self.add_menu_action(layout_menu, "Detectar telão", self.detect_output)
+        self.add_menu_action(layout_menu, "Testar telão", self.test_output)
 
         media_menu = menu_bar.addMenu("Mídia")
         self.add_menu_action(media_menu, "Adicionar imagem/vídeo...", self.add_media_files_to_library)
@@ -202,6 +225,10 @@ class MainWindow(
 
         projection_menu = menu_bar.addMenu("Projeção")
         self.add_menu_action(projection_menu, "Iniciar/parar projeção", self.toggle_fullscreen)
+        self.add_menu_action(projection_menu, "Enviar parte selecionada ao telão", self.send_selected_to_live)
+        self.add_menu_action(projection_menu, "Enviar todas as partes ao telão", self.send_all_to_live)
+        self.add_menu_action(projection_menu, "Blackout", self.toggle_blackout)
+        self.add_menu_action(projection_menu, "Limpar telão", self.clear_all_live)
 
         help_menu = menu_bar.addMenu("Ajuda")
         self.add_menu_action(help_menu, "Atalhos", self.show_shortcuts)
@@ -226,15 +253,18 @@ class MainWindow(
         self.bible_dialog = None
         self.loop_checkbox = QCheckBox("Loop")
         self.loop_checkbox.setChecked(True)
-        self.add_panel_button = QPushButton("➕")
-        self.remove_panel_button = QPushButton("➖")
-        self.apply_layout_button = QPushButton("✅")
-        self.save_layout_button = QPushButton("💾")
-        self.edit_layout_button = QPushButton("✏️")
+        self.add_panel_button = named_button("➕", "Parte")
+        self.remove_panel_button = named_button("➖", "Parte")
+        self.apply_layout_button = named_button("✅", "Aplicar")
+        self.save_layout_button = named_button("💾", "Salvar")
+        self.edit_layout_button = named_button("✏️", "Editar")
         self.blackout_button = QPushButton("⚫ Blackout")
         self.clear_live_button = QPushButton("🗑 Limpar")
-        self.mode_button = QPushButton("👁")
-        self.settings_button = QPushButton("⚙ Layout")
+        self.mode_button = named_button("🗄", "Biblioteca")
+        self.settings_button = named_button("⚙", "Tamanhos")
+        self.detect_output_button = named_button("🔍", "Detectar")
+        self.test_output_button = named_button("🎯", "Testar")
+        self.send_all_button = QPushButton("⬆ Enviar todas")
         self.fullscreen_button = QPushButton("▶ Projetar")
         self.open_bible_button = QPushButton("📖")
         self.bible_case_tab_button = QPushButton("Aa Normal")
@@ -247,18 +277,27 @@ class MainWindow(
             (self.edit_layout_button, "Editar layout selecionado"),
             (self.mode_button, "Ocultar/mostrar biblioteca"),
             (self.settings_button, "Ajustar dimensões das partes"),
-            (self.fullscreen_button, "Projetar: abrir/fechar janela do telão"),
+            (self.fullscreen_button, "Abrir o telão com as prévias de todas as partes, ou fechar (F5)"),
+            (self.detect_output_button, "Detectar o projetor e ajustar as partes à resolução dele"),
+            (self.test_output_button, "Mostrar por alguns segundos a borda, o número e o tamanho de cada parte no telão"),
+            (self.send_all_button, "Enviar ao telão a prévia de todas as partes"),
+            (self.blackout_button, "Escurecer ou mostrar o telão inteiro (F8)"),
+            (self.clear_live_button, "Tirar todo o conteúdo do telão"),
             (self.open_bible_button, "Abrir janela da Bíblia"),
         ):
             button.setToolTip(tooltip)
-            button.setMinimumWidth(38)
         self.active_output_label = QLabel()
         self.global_state_label = QLabel()
         self.shortcut_label = QLabel(SHORTCUT_HELP_TEXT)
 
         self.loop_checkbox.toggled.connect(self.set_loop_enabled)
-        self.add_panel_button.clicked.connect(self.add_panel)
-        self.remove_panel_button.clicked.connect(self.remove_last_panel)
+        self.add_panel_button.clicked.connect(self.add_part)
+        self.remove_panel_button.clicked.connect(self.remove_part)
+        self.detect_output_button.clicked.connect(self.detect_output)
+        self.test_output_button.clicked.connect(self.test_output)
+        self.send_all_button.clicked.connect(self.send_all_to_live)
+        self.blackout_button.clicked.connect(self.toggle_blackout)
+        self.clear_live_button.clicked.connect(self.clear_all_live)
         self.apply_layout_button.clicked.connect(self.apply_selected_layout_preset)
         self.save_layout_button.clicked.connect(self.save_current_layout_preset)
         self.edit_layout_button.clicked.connect(self.edit_selected_layout_preset)
@@ -323,7 +362,7 @@ class MainWindow(
         self.song_section_list.setMovement(QListWidget.Static)
         self.song_section_list.setWrapping(True)
         self.song_section_list.setGridSize(QSize(230, 135))
-        self.song_section_list.setMinimumHeight(260)
+        self.song_section_list.setMinimumHeight(110)
         self.bible_version_combo = QComboBox()
         self.bible_book_edit = QLineEdit()
         self.bible_chapter_edit = QLineEdit()
@@ -341,8 +380,14 @@ class MainWindow(
 
     def build_interface(self):
         toolbar = QHBoxLayout()
+        for combo in (self.monitor_combo, self.layout_preset_combo):
+            # Long names must not squeeze the buttons in a narrow window.
+            combo.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
+            combo.setMinimumContentsLength(14)
         toolbar.addWidget(QLabel("Monitor:"))
         toolbar.addWidget(self.monitor_combo, 1)
+        toolbar.addWidget(self.detect_output_button)
+        toolbar.addWidget(self.test_output_button)
         toolbar.addWidget(QLabel("Layout:"))
         toolbar.addWidget(self.layout_preset_combo, 1)
         toolbar.addWidget(self.settings_button)
@@ -407,11 +452,11 @@ class MainWindow(
         layout.addLayout(target_row)
 
         btn_row = QHBoxLayout()
-        add_files = QPushButton("➕")
-        remove_media = QPushButton("➖")
-        add_folder = QPushButton("📁")
-        send_preview = QPushButton("👁")
-        add_playlist = QPushButton("🧾")
+        add_files = named_button("➕", "Arquivos")
+        remove_media = named_button("➖", "Remover")
+        add_folder = named_button("📁", "Pasta")
+        send_preview = named_button("👁", "Prévia")
+        add_playlist = named_button("🧾", "Lista")
         for button, tooltip in (
             (add_files, "Adicionar arquivos"),
             (remove_media, "Remover mídia selecionada da biblioteca"),
@@ -420,7 +465,6 @@ class MainWindow(
             (add_playlist, "Adicionar mídia à lista do destino"),
         ):
             button.setToolTip(tooltip)
-            button.setMinimumWidth(42)
         add_files.clicked.connect(self.add_media_files_to_library)
         remove_media.clicked.connect(self.remove_selected_media_from_library)
         add_folder.clicked.connect(self.add_media_folder_to_library)
@@ -442,12 +486,12 @@ class MainWindow(
         layout.addWidget(self.song_search)
 
         controls = QHBoxLayout()
-        new_btn = QPushButton("➕")
-        edit_btn = QPushButton("✏")
-        delete_btn = QPushButton("🗑")
-        online_btn = QPushButton("🌐")
-        import_btn = QPushButton("📥")
-        export_btn = QPushButton("📤")
+        new_btn = named_button("➕", "Nova")
+        edit_btn = named_button("✏", "Editar")
+        delete_btn = named_button("🗑", "Apagar")
+        online_btn = named_button("🌐", "Online")
+        import_btn = named_button("📥", "Importar")
+        export_btn = named_button("📤", "Exportar")
         for button, tooltip in (
             (new_btn, "Nova música"),
             (edit_btn, "Editar música selecionada"),
@@ -457,7 +501,6 @@ class MainWindow(
             (export_btn, "Exportar música atual TXT"),
         ):
             button.setToolTip(tooltip)
-            button.setMinimumWidth(38)
             controls.addWidget(button)
         new_btn.clicked.connect(self.open_new_song_editor)
         edit_btn.clicked.connect(self.open_current_song_editor)
@@ -485,21 +528,20 @@ class MainWindow(
         slides_layout.addLayout(target_row)
         slides_layout.addWidget(QLabel("Slides"))
         self.song_section_list.setViewMode(QListWidget.ListMode)
-        self.song_section_list.setMinimumHeight(220)
+        self.song_section_list.setMinimumHeight(110)
         self.song_section_list.itemDoubleClicked.connect(lambda _item: self.project_selected_song_section_live())
         slides_layout.addWidget(self.song_section_list, 1)
 
         action_row = QHBoxLayout()
-        preview_btn = QPushButton("👁")
-        service_btn = QPushButton("🧾")
-        edit_slide_btn = QPushButton("✏")
+        preview_btn = named_button("👁", "Prévia")
+        service_btn = named_button("🧾", "Pôr no culto")
+        edit_slide_btn = named_button("✏", "Editar")
         for button, tooltip in (
             (preview_btn, "Carregar slide selecionado na prévia"),
             (service_btn, "Adicionar slide à ordem do culto"),
             (edit_slide_btn, "Abrir editor da música"),
         ):
             button.setToolTip(tooltip)
-            button.setMinimumWidth(42)
             action_row.addWidget(button)
         preview_btn.clicked.connect(self.send_song_section_to_preview)
         service_btn.clicked.connect(self.add_song_section_to_service)
@@ -523,9 +565,9 @@ class MainWindow(
         title_row = QHBoxLayout()
         title = QLabel("Bíblia")
         title.setStyleSheet("font-weight: 600; font-size: 16px; color: #f1f1f1;")
-        open_btn = QPushButton("📖")
-        import_btn = QPushButton("📥")
-        quick_btn = QPushButton("⌨")
+        open_btn = named_button("📖", "Abrir")
+        import_btn = named_button("📥", "Importar")
+        quick_btn = named_button("⌨", "Localizar")
         open_btn.setToolTip("Abrir Bíblia completa")
         import_btn.setToolTip("Importar Bíblia JSON")
         quick_btn.setToolTip("Busca rápida")
@@ -537,7 +579,6 @@ class MainWindow(
         self.bible_case_tab_button.setMinimumWidth(92)
         title_row.addWidget(self.bible_case_tab_button)
         for button in (quick_btn, open_btn, import_btn):
-            button.setMinimumWidth(36)
             title_row.addWidget(button)
         layout.addLayout(title_row)
 
@@ -619,12 +660,12 @@ class MainWindow(
         layout.addLayout(destination_row)
         layout.addWidget(self.service_list, 1)
         row = QHBoxLayout()
-        up_btn = QPushButton("⬆")
-        down_btn = QPushButton("⬇")
-        remove_btn = QPushButton("🗑")
-        preview_btn = QPushButton("👁")
-        save_btn = QPushButton("💾")
-        open_btn = QPushButton("📂")
+        up_btn = named_button("⬆", "Subir")
+        down_btn = named_button("⬇", "Descer")
+        remove_btn = named_button("🗑", "Tirar")
+        preview_btn = named_button("👁", "Prévia")
+        save_btn = named_button("💾", "Salvar")
+        open_btn = named_button("📂", "Abrir")
         preview_btn.setToolTip("Carregar item selecionado na prévia")
         up_btn.clicked.connect(partial(self.move_service_item, -1))
         down_btn.clicked.connect(partial(self.move_service_item, 1))
@@ -641,10 +682,15 @@ class MainWindow(
         panel = QGroupBox("Ao vivo")
         panel.setMinimumWidth(300)
         layout = QVBoxLayout(panel)
-        hint = QLabel("Status da saída real do telão. Os comandos ficam na barra superior.")
+        hint = QLabel("O que o público está vendo agora.")
         hint.setWordWrap(True)
         hint.setStyleSheet("color: #cfcfcf; font-size: 11px;")
         layout.addWidget(hint)
+        layout.addWidget(self.send_all_button)
+        row = QHBoxLayout()
+        row.addWidget(self.blackout_button)
+        row.addWidget(self.clear_live_button)
+        layout.addLayout(row)
         layout.addWidget(self.live_status_text, 1)
         return panel
 
@@ -839,7 +885,7 @@ class MainWindow(
         for delay in (0, 80, 180):
             QTimer.singleShot(delay, partial(self.repaint_projected_text, panel_index, descriptor))
 
-    def force_text_descriptor_to_projection(self, panel_index, descriptor, reveal=False):
+    def force_text_descriptor_to_projection(self, panel_index, descriptor, reveal=False, linked=True):
         """Force a text descriptor into the visible projection panel.
 
         ``reveal`` removes the blackout of the part: used when the operator
@@ -894,24 +940,29 @@ class MainWindow(
         while len(self.live_descriptors) <= panel_index:
             self.live_descriptors.append({"type": "empty"})
         self.live_descriptors[panel_index] = descriptor
+        self.set_linked(panel_index, linked)
         self.update_global_status()
         return True
 
     def replace_live_text_descriptor(self, panel_index, descriptor):
         """Replace the preview and projected panel with a navigated text descriptor."""
-        self.load_descriptor_to_preview(descriptor, panel_index)
+        # Another content may be waiting in the preview: leave it there.
+        linked = self.is_linked(panel_index)
+        if linked or not self.is_projection_active():
+            self.load_descriptor_to_preview(descriptor, panel_index)
         self.active_text_navigation = {
             "panel_index": panel_index,
             "descriptor": descriptor,
         }
         if not self.is_projection_active():
+            linked = True
             self.toggle_fullscreen()
 
         # Always force the live text panel after opening or while already live.
         # The delayed repaints cover the Qt show/raise cycle after reopening the
         # projection with Esc/F5 and keep arrow navigation reflected on the
         # projector, not only on the operator preview.
-        self.force_text_descriptor_to_projection(panel_index, descriptor)
+        self.force_text_descriptor_to_projection(panel_index, descriptor, linked=linked)
         self.schedule_projected_text_repaints(panel_index, descriptor)
         self.request_save_session()
 
@@ -1112,8 +1163,16 @@ class MainWindow(
     # Shortcuts and projection
     # ------------------------------------------------------------------
     def bind_shortcuts(self):
-        QShortcut(QKeySequence("F5"), self, activated=self.toggle_fullscreen)
-        QShortcut(QKeySequence("F11"), self, activated=self.toggle_fullscreen)
+        for keys, callback in (
+            ("F5", self.toggle_fullscreen),
+            ("F11", self.toggle_fullscreen),
+            ("F8", self.toggle_blackout),
+            ("Ctrl+Return", self.send_selected_to_live),
+            ("Ctrl+Enter", self.send_selected_to_live),
+        ):
+            # Also valid while the output window has the keyboard focus.
+            shortcut = QShortcut(QKeySequence(keys), self, activated=callback)
+            shortcut.setContext(Qt.ApplicationShortcut)
         QShortcut(QKeySequence("Ctrl+,"), self, activated=self.open_projection_settings)
         QShortcut(QKeySequence("Ctrl+B"), self, activated=self.open_bible_window)
         QShortcut(QKeySequence("Ctrl+S"), self, activated=self.save_service_plan)
@@ -1123,12 +1182,155 @@ class MainWindow(
             QShortcut(QKeySequence(f"Ctrl+{index + 1}"), self, activated=partial(self.open_media_if_exists, index))
 
     def populate_monitors(self):
+        self._monitor_timer = QTimer(self)
+        self._monitor_timer.setSingleShot(True)
+        self._monitor_timer.setInterval(400)
+        self._monitor_timer.timeout.connect(self.refresh_monitors)
+        self._watched_screens = []
+        self.monitor_combo.currentIndexChanged.connect(self.move_to_selected_monitor)
+        app = QApplication.instance()
+        app.screenAdded.connect(self.schedule_monitor_refresh)
+        app.screenRemoved.connect(self.handle_screen_removed)
+        app.primaryScreenChanged.connect(self.schedule_monitor_refresh)
+        self.fill_monitor_combo(self.external_monitor_index() or 0)
+        self.projection_window.set_output_screen(self.selected_screen())
+
+    def fill_monitor_combo(self, selected):
+        screens = QApplication.screens()
+        self.monitor_combo.blockSignals(True)
         self.monitor_combo.clear()
-        for index, screen in enumerate(QApplication.screens()):
+        for index, screen in enumerate(screens):
             geometry = screen.geometry()
             label = f"{index + 1} - {screen.name()} ({geometry.width()}x{geometry.height()})"
             self.monitor_combo.addItem(label, index)
-        self.monitor_combo.currentIndexChanged.connect(self.move_to_selected_monitor)
+        self.monitor_combo.setCurrentIndex(max(0, min(selected, len(screens) - 1)))
+        self.monitor_combo.blockSignals(False)
+        for screen in screens:
+            if hasattr(screen, "geometryChanged") and screen not in self._watched_screens:
+                screen.geometryChanged.connect(self.schedule_monitor_refresh)
+        self._watched_screens = list(screens)
+
+    def external_monitor_index(self):
+        """Monitor that is probably the projector: not the operator's one."""
+        screens = QApplication.screens()
+        own = QApplication.screenAt(self.frameGeometry().center())
+        own = screens.index(own) if own in screens else 0
+        others = [index for index in range(len(screens)) if index != own]
+        # Index 0 is the Windows primary monitor, so it comes last.
+        return max(others, key=lambda index: (index != 0, -index)) if others else None
+
+    def schedule_monitor_refresh(self, *_args):
+        # Windows reports several changes in a row while a projector connects.
+        self._monitor_timer.start()
+
+    def handle_screen_removed(self, screen):
+        if self.projection_window.output_screen is screen:
+            self.projection_window.output_screen = None
+            self._absent_monitor_index = self.monitor_combo.currentIndex()
+            self.exit_fullscreen()
+        self.schedule_monitor_refresh()
+
+    def refresh_monitors(self):
+        """Follow projectors plugged in, unplugged or set to another resolution."""
+        screens = QApplication.screens()
+        if not screens:
+            return
+        before = self.selected_output_size()
+        selected = self.monitor_combo.currentIndex()
+        returned = self._absent_monitor_index is not None and self._absent_monitor_index < len(screens)
+        if returned:
+            selected = self._absent_monitor_index
+            self._absent_monitor_index = None
+        elif selected >= len(screens):
+            self._absent_monitor_index = selected
+            self.exit_fullscreen()
+            selected = 0
+        self.fill_monitor_combo(selected)
+        self.projection_window.set_output_screen(self.selected_screen())
+        self.fit_layout_to_output()
+        width, height = self.selected_output_size()
+        if self._absent_monitor_index is not None:
+            self.show_status_message("Projetor desligado: o telão foi fechado.", 8000)
+        elif returned or (width, height) != before:
+            self.show_status_message(f"Telão ajustado para {width}×{height}.", 6000)
+        else:
+            self.show_status_message(f"Monitores encontrados: {len(screens)}.", 4000)
+        self.update_global_status()
+
+    def detect_output(self, _checked=False):
+        """Select the projector and make the parts fill its resolution."""
+        self._monitor_timer.stop()
+        index = self.external_monitor_index()
+        if index is None:
+            self.refresh_monitors()
+            QMessageBox.information(
+                self,
+                "Detectar telão",
+                "Só encontrei o monitor deste computador.\n\n"
+                "Confira o cabo e se o projetor está ligado. Depois aperte Windows+P, "
+                "escolha \"Estender\" e clique em Detectar de novo.",
+            )
+            return
+        self._absent_monitor_index = None
+        self.auto_fit = True
+        self.fill_monitor_combo(index)
+        self.projection_window.set_output_screen(self.selected_screen())
+        self.fit_layout_to_output()
+        self.request_save_session()
+        self.update_global_status()
+        width, height = self.selected_output_size()
+        others = len(QApplication.screens()) - 2
+        extra = f"\n\nHá mais {others} monitor(es); se não for este, escolha em Monitor." if others > 0 else ""
+        QMessageBox.information(
+            self,
+            "Detectar telão",
+            f"Telão: {self.monitor_combo.currentText()}\n"
+            f"Resolução: {width}×{height}\n\n"
+            f"As {len(self.media_widgets)} parte(s) agora ocupam o telão inteiro. "
+            f"Use Testar para conferir na parede.{extra}",
+        )
+
+    def test_output(self, _checked=False):
+        """Show the test pattern for a few seconds, then put everything back."""
+        if self.is_projection_active():
+            answer = QMessageBox.question(
+                self,
+                "Testar telão",
+                "O telão está aberto e o público verá o teste por alguns segundos. Continuar?",
+                QMessageBox.Yes | QMessageBox.No,
+                QMessageBox.No,
+            )
+            if answer != QMessageBox.Yes:
+                return
+            self.projection_window.show_test_pattern(OUTPUT_TEST_MS)
+            return
+        if not self.output_is_ready():
+            return
+        self.projection_window.set_output_screen(self.selected_screen())
+        self.projection_window.set_panel_sizes(self.panel_sizes())
+        self._testing_output = True
+        self.projection_window.show_test_pattern(OUTPUT_TEST_MS)
+        self.projection_window.show_projection()
+        self.update_global_status()
+        QTimer.singleShot(OUTPUT_TEST_MS, self.finish_output_test)
+
+    def finish_output_test(self):
+        if self._testing_output:
+            self._testing_output = False
+            self.projection_window.hide_projection()
+
+    def output_is_ready(self):
+        """Fit the layout and tell the operator why the output cannot open."""
+        if self._absent_monitor_index is not None:
+            QMessageBox.warning(
+                self,
+                "Projetor não encontrado",
+                "O projetor usado da última vez não está ligado.\n\n"
+                "Ligue o projetor ou escolha outro em Monitor.",
+            )
+            return False
+        self.fit_layout_to_output()
+        return self.validate_panel_sizes(show_message=True)
 
     def selected_screen(self):
         screens = QApplication.screens()
@@ -1153,6 +1355,7 @@ class MainWindow(
         screen = self.selected_screen()
         if screen:
             self.projection_window.set_output_screen(screen)
+            self.fit_layout_to_output()
         self.request_save_session()
         self.update_global_status()
 
@@ -1160,8 +1363,10 @@ class MainWindow(
         if self.is_projection_active():
             self.exit_fullscreen()
             return
-        if not self.validate_panel_sizes(show_message=True):
+        if not self.output_is_ready():
             return
+        self._testing_output = False
+        self.projection_window.test_pattern.hide()
         self.move_to_selected_monitor()
         self.projection_window.set_panel_count(len(self.media_widgets))
         self.projection_window.set_panel_sizes(self.panel_sizes())
@@ -1170,7 +1375,7 @@ class MainWindow(
         self.project_all_previews_to_output(announce=False)
         self.enforce_video_audio_policy()
         self.projection_sync_timer.start()
-        self.fullscreen_button.setText("⏹")
+        self.fullscreen_button.setText("⏹ Fechar telão")
         self.request_save_session()
         self.update_global_status()
 
@@ -1185,22 +1390,34 @@ class MainWindow(
         self.update_global_status()
 
     def is_projection_active(self):
-        return self.projection_window.isVisible()
+        return self.projection_window.isVisible() and not self._testing_output
 
     def enforce_video_audio_policy(self):
-        """Keep the preview audible and the projection silent.
+        """Let the audience hear only what is on the output.
 
-        The application now uses two synchronized video players: the operator
-        preview is the audio master, while the projection player is only a
-        visual mirror. This method centralizes that rule so projection sync,
-        playback commands and media reloads cannot accidentally mute preview.
+        Same content in preview and output: the preview plays the sound and the
+        output is silent. Different contents: the output plays its own sound and
+        the preview is silent, so preparing a video never reaches the speakers.
         """
-        for widget in self.media_widgets:
-            if widget.current_type == "video":
-                widget.ensure_preview_audio()
-        for widget in self.projection_window.media_widgets:
-            if widget.current_type == "video" and not widget._muted:
-                widget.set_muted(True)
+        projecting = self.is_projection_active()
+        targets = self.projection_window.media_widgets
+        for index, preview in enumerate(self.media_widgets):
+            apart = projecting and not self.is_linked(index)
+            preview.set_muted(apart)
+            if index < len(targets):
+                targets[index].set_muted(not apart)
+
+    def is_linked(self, panel_index):
+        return 0 <= panel_index < len(self.live_linked) and self.live_linked[panel_index]
+
+    def set_linked(self, panel_index, linked):
+        if 0 <= panel_index < len(self.live_linked):
+            self.live_linked[panel_index] = bool(linked)
+            self.enforce_video_audio_policy()
+
+    def prepare_preview_change(self, panel_index):
+        """Call before loading a preview: the output keeps what it shows."""
+        self.set_linked(panel_index, False)
 
     def selected_projection_part_indices(self):
         """Return all panel indices that will be projected.
@@ -1225,10 +1442,14 @@ class MainWindow(
         self.projection_window.set_panel_count(len(self.media_widgets))
         self.projection_window.set_panel_sizes(self.panel_sizes())
         mirrored = 0
+        self.active_text_navigation = {}
+        self.blackout_enabled = False
+        self.update_blackout_button()
 
         for index in range(len(self.media_widgets)):
             if index >= len(self.projection_window.media_widgets):
                 continue
+            self.set_linked(index, True)
             self.mirror_preview_panel(index)
             self.projection_window.media_widgets[index].set_blackout(False)
             mirrored += 1
@@ -1259,79 +1480,30 @@ class MainWindow(
                 and os.path.abspath(target.current_path or "")
                 == os.path.abspath(source.current_path or "")
             )
-            target.set_muted(True)
             if same_media:
                 target.sync_video_from(source, tolerance_ms=0)
             else:
-                target.load_from_descriptor(descriptor)
-                target.set_muted(True)
-                QTimer.singleShot(120, partial(target.sync_video_from, source, 0))
-                QTimer.singleShot(420, partial(target.sync_video_from, source, 0))
+                # Without the snapshot: a preview still opening counts as "not
+                # playing" and would pause the output a moment later.
+                target.load_media(descriptor.get("path", ""))
+                for delay in (120, 420):
+                    QTimer.singleShot(delay, partial(self.sync_live_panel, index))
         else:
             target.load_from_descriptor(descriptor)
-            target.set_muted(True)
 
         if index < len(self.live_descriptors):
             self.live_descriptors[index] = descriptor
 
-    def bind_projection_surfaces(self):
-        """Compatibility hook: synchronize projection players from previews."""
-        if not self.is_projection_active():
-            return
-        self.project_all_previews_to_output(announce=False)
-
-    def sync_preview_panel_to_projection(self, panel_index):
-        """Update one projected panel when the projection is already open.
-
-        The other panels are not touched and a blackout stays on: only the
-        operator's blackout button or a new projection reveals the part.
-        """
-        if not self.is_projection_active():
-            return
-        if panel_index < 0 or panel_index >= len(self.media_widgets):
-            return
-        if not self.validate_panel_sizes(show_message=True):
-            return
-        self.projection_window.set_panel_count(len(self.media_widgets))
-        self.projection_window.set_panel_sizes(self.panel_sizes())
-        target = self.projection_window.media_widgets[panel_index]
-        blackout = target.blackout_enabled
-        self.mirror_preview_panel(panel_index)
-        target.set_blackout(blackout)
-        self.enforce_video_audio_policy()
-        QTimer.singleShot(100, self.enforce_video_audio_policy)
-        QTimer.singleShot(500, self.enforce_video_audio_policy)
-        self.update_global_status()
-        self.request_save_session()
-
     def handle_projection_hidden(self):
         self.projection_sync_timer.stop()
-        self.restore_preview_video_outputs()
+        self._testing_output = False
+        self.projection_window.test_pattern.hide()
+        self.enforce_video_audio_policy()
         self.fullscreen_button.setText("▶ Projetar")
         self.activateWindow()
         self.raise_()
         self.request_save_session()
         self.update_global_status()
-
-    def restore_preview_video_outputs(self):
-        """Compatibility no-op. Projection no longer moves preview surfaces."""
-        return
-
-    def sync_preview_audio(self):
-        """Backward-compatible no-op.
-
-        v39 no longer changes mute state during projection. The preview player
-        is the only player/audio source for videos.
-        """
-        return
-
-    def sync_projection_playback(self):
-        """Backward-compatible no-op.
-
-        Projection videos are synchronized by ``sync_projection_video_players``.
-        Preview remains the only audible source.
-        """
-        return
 
     def preview_size_for_output(self, width, height):
         """Return a reduced operator-preview size for a real projection panel."""
@@ -1356,10 +1528,9 @@ class MainWindow(
         output_height = int((panel_data or {}).get("height", DEFAULT_PANEL_HEIGHT))
         self.output_panel_sizes.append((output_width, output_height))
         media_widget = MediaWidget(index + 1)
-        preview_width, preview_height = self.preview_size_for_output(output_width, output_height)
-        media_widget.set_panel_size(preview_width, preview_height)
+        self.layout_basis.append((output_width, output_height))
+        self.resize_preview(media_widget, output_width, output_height)
         media_widget.set_loop_enabled(self.loop_checkbox.isChecked())
-        media_widget.ensure_preview_audio()
         media_widget.statusChanged.connect(partial(self.refresh_panel_status, index))
         media_widget.mediaError.connect(self.show_media_error)
 
@@ -1368,6 +1539,7 @@ class MainWindow(
         self.playlist_positions.append(0)
         self.recent_media.append([])
         self.live_descriptors.append({"type": "empty"})
+        self.live_linked.append(False)
         panel_container = self.build_panel(index, media_widget)
         self.panel_containers.append(panel_container)
         self.panel_layout.addWidget(panel_container)
@@ -1377,6 +1549,30 @@ class MainWindow(
         self.refresh_target_panel_combo()
         self.select_panel(index)
         self.request_save_session()
+
+    def add_part(self, _checked=False):
+        """Operator command: add a part and rearrange the others to fit it."""
+        if len(self.media_widgets) >= MAX_PANEL_COUNT:
+            self.show_status_message(f"Limite de {MAX_PANEL_COUNT} partes atingido.", 5000)
+            return
+        sizes = sizes_with_new_part(
+            self.layout_basis, self.selected_output_size()[0], MIN_PANEL_WIDTH, self.auto_fit
+        )
+        if sizes is None:
+            self.show_status_message("Não há largura livre no telão para outra parte.", 5000)
+            return
+        self.apply_panel_sizes(sizes)
+
+    def remove_part(self, _checked=False):
+        if len(self.media_widgets) <= 1:
+            self.show_status_message("É necessário manter pelo menos uma parte.")
+            return
+        self.apply_panel_sizes(self.layout_basis[:-1])
+
+    def resize_preview(self, widget, width, height):
+        preview_width, preview_height = self.preview_size_for_output(width, height)
+        scale = min(preview_width / max(1, width), preview_height / max(1, height))
+        widget.set_panel_size(preview_width, preview_height, scale)
 
     def remove_last_panel(self):
         if len(self.media_widgets) <= 1:
@@ -1397,8 +1593,10 @@ class MainWindow(
         self.video_control_sets.pop()
         self.part_blackout_buttons.pop()
         self.live_descriptors.pop()
-        if self.output_panel_sizes:
-            self.output_panel_sizes.pop()
+        self.live_linked.pop()
+        self.send_live_buttons.pop()
+        self.output_panel_sizes.pop()
+        self.layout_basis.pop()
         self.projection_window.set_panel_count(len(self.media_widgets))
         self.renumber_panels()
         self.refresh_target_panel_combo()
@@ -1413,6 +1611,12 @@ class MainWindow(
         layout = QVBoxLayout(group)
         layout.addWidget(media_widget)
 
+        send_btn = QPushButton(SEND_TEXT)
+        send_btn.setToolTip("Mostrar ao público a prévia desta parte (Ctrl+Enter na parte selecionada)")
+        send_btn.clicked.connect(partial(self.send_panel_to_live, index))
+        self.send_live_buttons.append(send_btn)
+        layout.addWidget(send_btn)
+
         status_label = QLabel(self.panel_status_text(media_widget))
         status_label.setWordWrap(True)
         status_label.setStyleSheet("font-size: 11px; background:#4a4a4a; border:1px solid #666; padding:4px;")
@@ -1420,19 +1624,19 @@ class MainWindow(
         layout.addWidget(status_label)
 
         media_row = QHBoxLayout()
-        load_btn = QPushButton("📂")
-        playlist_btn = QPushButton("🗂")
-        prev_btn = QPushButton("⏮")
-        next_btn = QPushButton("⏭")
-        clear_btn = QPushButton("🗑")
-        blackout_btn = QPushButton("⚫")
+        load_btn = named_button("📂", "Mídia")
+        playlist_btn = named_button("🗂", "Lista")
+        prev_btn = named_button("⏮", "Anterior")
+        next_btn = named_button("⏭", "Próximo")
+        clear_btn = named_button("🗑", "Limpar")
+        blackout_btn = named_button("⚫", "Blackout")
         for button, tooltip in (
             (load_btn, "Carregar mídia nesta parte"),
             (playlist_btn, "Carregar lista de mídias nesta parte"),
             (prev_btn, "Item anterior da lista"),
             (next_btn, "Próximo item da lista"),
-            (clear_btn, "Limpar prévia desta parte"),
-            (blackout_btn, "Blackout desta parte ao vivo"),
+            (clear_btn, "Limpar a prévia desta parte (o telão não muda)"),
+            (blackout_btn, "Escurecer ou mostrar esta parte no telão"),
         ):
             button.setToolTip(tooltip)
         load_btn.clicked.connect(partial(self.open_media, index))
@@ -1522,11 +1726,10 @@ class MainWindow(
             self.request_save_session()
 
     def load_panel_media(self, panel_index, filename, announce=True, track_recent=True):
+        self.prepare_preview_change(panel_index)
         if not self.media_widgets[panel_index].load_media(filename):
             QMessageBox.warning(self, "Não foi possível carregar", "O arquivo selecionado não pôde ser carregado.")
             return False
-        self.media_widgets[panel_index].ensure_preview_audio()
-        self.enforce_video_audio_policy()
         if track_recent:
             self.record_recent_media(panel_index, filename)
             # Reference the original path in the library without copying. Large
@@ -1535,25 +1738,24 @@ class MainWindow(
             self.register_media_reference(filename)
         self.refresh_panel_status(panel_index)
         self.update_global_status()
-        self.sync_preview_panel_to_projection(panel_index)
         if announce:
             self.show_load_confirmation(panel_index, filename)
         return True
 
     def load_text_to_panel(self, panel_index, title, body, footer="", kind="text"):
+        self.prepare_preview_change(panel_index)
         self.media_widgets[panel_index].load_text(title, body, footer, kind)
         self.refresh_panel_status(panel_index)
         self.update_global_status()
-        self.sync_preview_panel_to_projection(panel_index)
         self.request_save_session()
 
     def load_descriptor_to_preview(self, descriptor, panel_index):
         if panel_index < 0 or panel_index >= len(self.media_widgets):
             return
+        self.prepare_preview_change(panel_index)
         self.media_widgets[panel_index].load_from_descriptor(descriptor)
         self.refresh_panel_status(panel_index)
         self.select_panel(panel_index)
-        self.sync_preview_panel_to_projection(panel_index)
         self.request_save_session()
 
     def descriptor_signature(self, descriptor):
@@ -1572,100 +1774,50 @@ class MainWindow(
         except TypeError:
             return repr(descriptor)
 
-    def sync_live_video_from_preview(self, panel_index, descriptor, target):
-        """Synchronize the muted projection player with the preview player."""
-        if not self.is_projection_active():
+    def sync_live_panel(self, panel_index):
+        """Make the video on the output follow the preview that was sent."""
+        if not self.is_projection_active() or not self.is_linked(panel_index):
             return
         source = self.media_widgets[panel_index]
-        if source.current_type != "video":
-            return
-        descriptor = dict(descriptor or source.media_descriptor())
-        descriptor["playback"] = source.video_playback_snapshot()
-        same_media = (
-            target.current_type == "video"
-            and os.path.abspath(target.current_path or "")
-            == os.path.abspath(source.current_path or "")
-        )
-        source.ensure_preview_audio()
-        if not target._muted:
-            target.set_muted(True)
-        if not same_media:
-            target.load_from_descriptor(descriptor)
-            target.set_muted(True)
-            QTimer.singleShot(120, partial(target.sync_video_from, source, 0))
-        else:
+        target = self.projection_window.media_widgets[panel_index]
+        if source.current_type == "video" and target.current_type == "video":
             target.sync_video_from(source, tolerance_ms=0)
-        self.live_descriptors[panel_index] = descriptor
 
     def send_panel_to_live(self, panel_index, _checked=False, announce=True):
-        """Send exactly one preview panel to the live output.
-
-        This is the only method that should copy preview content to the
-        projection window. Module tabs only prepare previews.
-        """
+        """Show the preview of one part to the audience; a blackout stays on."""
         if panel_index >= len(self.media_widgets):
             return False
-        if not self.validate_panel_sizes(show_message=True):
+        if not self.is_projection_active():
+            self.show_status_message("O telão está fechado. Abra com ▶ Projetar (F5).", 5000)
             return False
-
-        source = self.media_widgets[panel_index]
-        descriptor = source.media_descriptor()
-        current = self.live_descriptors[panel_index] if panel_index < len(self.live_descriptors) else {}
-
-        self.projection_window.set_panel_count(len(self.media_widgets))
-        self.projection_window.set_panel_sizes(self.panel_sizes())
         target = self.projection_window.media_widgets[panel_index]
-        target.set_loop_enabled(self.loop_checkbox.isChecked())
-
-        same_content = (
-            self.descriptor_content_signature(descriptor)
-            == self.descriptor_content_signature(current)
-        )
-        if same_content and descriptor.get("type") != "video":
-            if announce:
-                self.show_status_message(f"Parte {panel_index + 1} já está ao vivo.", 2500)
-            return False
-        if same_content and descriptor.get("type") == "video":
-            self.sync_live_video_from_preview(panel_index, descriptor, target)
-            if announce:
-                self.show_status_message(
-                    f"Parte {panel_index + 1} sincronizada com a prévia.", 3000
-                )
-            self.request_save_session()
-            self.update_global_status()
-            return True
-
-        keep_blackout = self.blackout_enabled or target.blackout_enabled
-        target.load_from_descriptor(descriptor)
-        if keep_blackout:
-            target.set_blackout(True)
-        if target.current_type == "video":
-            target.apply_video_playback_snapshot(descriptor.get("playback", {}))
-            target.set_muted(True)
-            if not self.is_projection_active():
-                target.pause()
+        same_content = self.descriptor_content_signature(
+            self.media_widgets[panel_index].media_descriptor()
+        ) == self.descriptor_content_signature(target.media_descriptor())
+        blackout = target.blackout_enabled
+        # Linked first: the video then loads on the output without sound.
+        self.set_linked(panel_index, True)
+        if same_content:
+            self.sync_live_panel(panel_index)
         else:
-            target.set_muted(True)
-
-        self.live_descriptors[panel_index] = descriptor
+            if self.active_text_navigation.get("panel_index") == panel_index:
+                self.active_text_navigation = {}
+            self.mirror_preview_panel(panel_index)
+            target.set_blackout(blackout)
         if announce:
-            self.show_status_message(f"Parte {panel_index + 1} enviada ao vivo.", 3000)
+            note = " A parte está em blackout." if blackout else ""
+            self.show_status_message(f"Parte {panel_index + 1} enviada ao telão.{note}", 4000)
+        self.refresh_panel_status(panel_index)
         self.request_save_session()
-        self.update_global_status()
         return True
 
     def send_selected_to_live(self):
         self.send_panel_to_live(self.selected_panel_index)
 
-    def send_all_to_live(self):
-        sent_count = 0
-        for index in range(len(self.media_widgets)):
-            if self.send_panel_to_live(index, announce=False):
-                sent_count += 1
-        if sent_count:
-            self.show_status_message(f"{sent_count} parte(s) enviada(s) ao vivo.", 4000)
-        else:
-            self.show_status_message("Tudo já estava ao vivo.", 3000)
+    def send_all_to_live(self, _checked=False):
+        sent = [self.send_panel_to_live(index, announce=False) for index in range(len(self.media_widgets))]
+        if any(sent):
+            self.show_status_message(f"{sum(sent)} parte(s) enviada(s) ao telão.", 4000)
 
     def refresh_projection_media_from_preview(self, panel_index):
         """Compatibility hook: preview changes no longer auto-send live."""
@@ -1673,6 +1825,7 @@ class MainWindow(
         self.update_global_status()
 
     def clear_panel(self, panel_index, _checked=False):
+        self.prepare_preview_change(panel_index)
         self.media_widgets[panel_index].clear_media()
         self.playlists[panel_index] = []
         self.playlist_positions[panel_index] = 0
@@ -1685,9 +1838,12 @@ class MainWindow(
             return
         self.projection_window.media_widgets[panel_index].clear_media()
         self.live_descriptors[panel_index] = {"type": "empty"}
+        self.set_linked(panel_index, False)
+        if self.active_text_navigation.get("panel_index") == panel_index:
+            self.active_text_navigation = {}
         self.update_global_status()
 
-    def clear_all_live(self):
+    def clear_all_live(self, _checked=False):
         for index in range(len(self.projection_window.media_widgets)):
             self.clear_live_panel(index)
         self.show_status_message("Saída ao vivo limpa.", 3000)
@@ -1725,7 +1881,11 @@ class MainWindow(
             return
         position = (self.playlist_positions[panel_index] + step) % len(playlist)
         self.playlist_positions[panel_index] = position
-        self.load_panel_media(panel_index, playlist[position], announce=False, track_recent=False)
+        # A list that is on the output keeps advancing there.
+        on_output = self.is_projection_active() and self.is_linked(panel_index)
+        loaded = self.load_panel_media(panel_index, playlist[position], announce=False, track_recent=False)
+        if on_output and loaded:
+            self.send_panel_to_live(panel_index, announce=False)
         self.request_save_session()
 
     def advance_image_playlists(self):
@@ -1736,75 +1896,37 @@ class MainWindow(
             if media_widget.current_type == "image" and len(playlist) > 1:
                 self.move_playlist(index, 1)
 
-    def live_matches_preview(self, panel_index):
-        """Return True when the live panel is the same content as preview."""
-        if panel_index >= len(self.media_widgets) or panel_index >= len(self.live_descriptors):
-            return False
-        preview_descriptor = self.media_widgets[panel_index].media_descriptor()
-        live_descriptor = self.live_descriptors[panel_index]
-        return (
-            self.descriptor_content_signature(preview_descriptor)
-            == self.descriptor_content_signature(live_descriptor)
-        )
-
-    def sync_live_panel_if_matching_preview(self, panel_index):
-        """Sync live video from preview only when both panels show the same content."""
-        if not self.live_matches_preview(panel_index):
-            return
-        if panel_index >= len(self.projection_window.media_widgets):
-            return
-        source = self.media_widgets[panel_index]
-        target = self.projection_window.media_widgets[panel_index]
-        if source.current_type != "video" or target.current_type != "video":
-            return
-        self.sync_live_video_from_preview(
-            panel_index,
-            dict(source.media_descriptor()),
-            target,
-        )
-
     def play_video(self, panel_index, _checked=False):
         self.media_widgets[panel_index].play()
-        self.sync_preview_panel_to_projection(panel_index)
-        self.sync_live_panel_if_matching_preview(panel_index)
-        self.enforce_video_audio_policy()
+        self.sync_live_panel(panel_index)
         self.refresh_panel_status(panel_index)
 
     def pause_video(self, panel_index, _checked=False):
         self.media_widgets[panel_index].pause()
-        self.sync_preview_panel_to_projection(panel_index)
-        self.sync_live_panel_if_matching_preview(panel_index)
-        self.enforce_video_audio_policy()
+        self.sync_live_panel(panel_index)
         self.refresh_panel_status(panel_index)
 
     def stop_video(self, panel_index, _checked=False):
         self.media_widgets[panel_index].stop()
-        self.sync_preview_panel_to_projection(panel_index)
-        self.sync_live_panel_if_matching_preview(panel_index)
-        self.enforce_video_audio_policy()
+        if self.is_projection_active() and self.is_linked(panel_index):
+            self.projection_window.media_widgets[panel_index].stop()
         self.refresh_panel_status(panel_index)
 
     def seek_video(self, panel_index, delta_ms, _checked=False):
         self.media_widgets[panel_index].seek_relative(delta_ms)
-        self.sync_preview_panel_to_projection(panel_index)
-        self.sync_live_panel_if_matching_preview(panel_index)
-        self.enforce_video_audio_policy()
+        self.sync_live_panel(panel_index)
         self.refresh_panel_status(panel_index)
 
     def set_video_position_from_slider(self, panel_index, slider, value):
         if not slider.isSliderDown():
             return
         self.media_widgets[panel_index].set_position(value)
-        self.sync_preview_panel_to_projection(panel_index)
-        self.sync_live_panel_if_matching_preview(panel_index)
-        self.enforce_video_audio_policy()
+        self.sync_live_panel(panel_index)
         self.refresh_panel_status(panel_index)
 
     def commit_video_position_from_slider(self, panel_index, slider):
         self.media_widgets[panel_index].set_position(slider.value())
-        self.sync_preview_panel_to_projection(panel_index)
-        self.sync_live_panel_if_matching_preview(panel_index)
-        self.enforce_video_audio_policy()
+        self.sync_live_panel(panel_index)
         self.refresh_panel_status(panel_index)
 
     # ------------------------------------------------------------------
@@ -1817,29 +1939,42 @@ class MainWindow(
         return [(DEFAULT_PANEL_WIDTH, DEFAULT_PANEL_HEIGHT) for _ in self.media_widgets]
 
     def apply_panel_sizes(self, panel_sizes, validate=True):
-        if not panel_sizes:
-            panel_sizes = [(DEFAULT_PANEL_WIDTH, DEFAULT_PANEL_HEIGHT)]
-        if validate and not self.is_panel_size_list_valid(panel_sizes, show_message=True):
-            return
-        while len(self.media_widgets) < len(panel_sizes):
+        """Use a new layout; with auto_fit it is scaled to fill the output."""
+        basis = [(int(w), int(h)) for w, h in panel_sizes or [(DEFAULT_PANEL_WIDTH, DEFAULT_PANEL_HEIGHT)]]
+        sizes = self.fitted_sizes(basis)
+        if validate and not self.is_panel_size_list_valid(sizes, show_message=True):
+            return False
+        while len(self.media_widgets) < len(sizes):
             self.add_panel(panel_data={})
-        while len(self.media_widgets) > len(panel_sizes):
+        while len(self.media_widgets) > len(sizes):
             self.remove_last_panel()
-        self.output_panel_sizes = [(int(width), int(height)) for width, height in panel_sizes]
-        for widget, (width, height) in zip(self.media_widgets, self.output_panel_sizes):
-            preview_width, preview_height = self.preview_size_for_output(width, height)
-            widget.set_panel_size(preview_width, preview_height)
-        self.projection_window.set_panel_sizes(self.output_panel_sizes)
+        self.layout_basis = basis
+        self.output_panel_sizes = sizes
+        for widget, (width, height) in zip(self.media_widgets, sizes):
+            self.resize_preview(widget, width, height)
+        self.projection_window.set_panel_sizes(sizes)
         for index in range(len(self.media_widgets)):
             self.refresh_panel_status(index)
         self.refresh_target_panel_combo()
         self.update_global_status()
         self.request_save_session()
+        return True
+
+    def fitted_sizes(self, sizes):
+        return fit_sizes(sizes, *self.selected_output_size()) if self.auto_fit else list(sizes)
+
+    def fit_layout_to_output(self):
+        """Recalculate the parts after the output or its resolution changed."""
+        if self.layout_basis and self.fitted_sizes(self.layout_basis) != self.output_panel_sizes:
+            self.apply_panel_sizes(self.layout_basis, validate=False)
 
     def open_projection_settings(self):
-        dialog = ProjectionSettingsDialog(self.panel_sizes(), output_size=self.selected_output_size(), parent=self)
+        dialog = ProjectionSettingsDialog(
+            self.panel_sizes(), output_size=self.selected_output_size(), auto_fit=self.auto_fit, parent=self
+        )
         if dialog.exec_() != ProjectionSettingsDialog.Accepted:
             return
+        self.auto_fit = dialog.auto_fit()
         self.apply_panel_sizes(dialog.panel_sizes())
 
     def validate_panel_sizes(self, show_message=False):
@@ -2397,13 +2532,13 @@ class MainWindow(
 
     def restore_last_session(self):
         raw = self.settings.value("session", "")
-        if not raw:
-            self.add_panel()
-            return
-        try:
-            self.apply_session_data(json.loads(raw))
-        except (TypeError, ValueError, json.JSONDecodeError):
-            self.add_panel()
+        if raw:
+            try:
+                self.apply_session_data(json.loads(raw))
+            except (TypeError, ValueError, json.JSONDecodeError):
+                pass
+        if not self.media_widgets:
+            self.apply_panel_sizes(None, validate=False)
 
     def session_data(self):
         return {
@@ -2417,7 +2552,8 @@ class MainWindow(
             "loop": self.loop_checkbox.isChecked(),
             "blackout": self.blackout_enabled,
             "operation_mode": self.is_operation_mode,
-            "panel_sizes": self.panel_sizes(),
+            "panel_sizes": self.layout_basis,
+            "auto_fit": self.auto_fit,
             "preview_descriptors": [self.relativize_descriptor_paths(w.media_descriptor()) for w in self.media_widgets],
             "live_descriptors": [self.relativize_descriptor_paths(item) for item in self.live_descriptors],
             "playlists": [[self.relative_to_data_root(path) for path in playlist] for playlist in self.playlists],
@@ -2436,6 +2572,7 @@ class MainWindow(
             self._absent_monitor_index = None
         else:
             self._absent_monitor_index = monitor_index
+        self.auto_fit = bool(data.get("auto_fit", True))
         sizes = data.get("panel_sizes") or [(DEFAULT_PANEL_WIDTH, DEFAULT_PANEL_HEIGHT)]
         while len(self.media_widgets) < len(sizes):
             self.add_panel(panel_data={})
@@ -2459,9 +2596,8 @@ class MainWindow(
         descriptors = data.get("preview_descriptors") or []
         for index, descriptor in enumerate(descriptors[:len(self.media_widgets)]):
             descriptor = self.resolve_descriptor_paths(descriptor)
+            self.prepare_preview_change(index)
             self.media_widgets[index].load_from_descriptor(descriptor)
-            if self.media_widgets[index].current_type == "video":
-                self.media_widgets[index].ensure_preview_audio()
             self.refresh_panel_status(index)
         live = [self.resolve_descriptor_paths(item) for item in (data.get("live_descriptors") or [{"type": "empty"} for _ in self.media_widgets])]
         self.live_descriptors = live[:len(self.media_widgets)] + [{"type": "empty"} for _ in range(len(self.media_widgets) - len(live))]
@@ -2469,9 +2605,7 @@ class MainWindow(
         self.projection_window.set_panel_sizes(self.panel_sizes())
         for index, descriptor in enumerate(self.live_descriptors):
             target = self.projection_window.media_widgets[index]
-            target.set_muted(True)
             target.load_from_descriptor(descriptor)
-            target.set_muted(True)
             if target.current_type == "video" and not self.is_projection_active():
                 target.pause()
         self.service_items = self.service_items_from_storage(data.get("service_items", []))
@@ -2525,22 +2659,34 @@ class MainWindow(
         output_width, output_height = self.selected_output_size()
         total_width = sum(w for w, _ in self.panel_sizes())
         max_height = max([h for _, h in self.panel_sizes()] or [0])
-        active = "ativa" if self.is_projection_active() else "parada"
-        self.active_output_label.setText(f"Projeção {active} | Saída: {output_width}×{output_height}")
+        active = "aberto" if self.is_projection_active() else "fechado"
+        self.active_output_label.setText(f"Telão {active} | Resolução: {output_width}×{output_height}")
         self.global_state_label.setText(
             f"Partes: {len(self.media_widgets)} | "
             f"Usado: {total_width}×{max_height} | Destino: parte {self.target_panel_index() + 1}"
         )
+        self.update_send_buttons()
         self.live_status_text.setPlainText(self.live_status())
 
+    def update_send_buttons(self):
+        projecting = self.is_projection_active()
+        for index, button in enumerate(self.send_live_buttons):
+            on_output = projecting and self.is_linked(index)
+            text = "● No telão" if on_output else SEND_TEXT
+            if button.text() != text:
+                button.setText(text)
+                button.setStyleSheet("background-color: #1b6e4b; font-weight: 600;" if on_output else "")
+
     def live_status(self):
-        lines = ["Ao vivo", ""]
+        if not self.is_projection_active():
+            return "Telão fechado.\n\nPrepare as prévias e use ▶ Projetar (F5) para abrir com todas as partes."
+        lines = []
         for index, descriptor in enumerate(self.live_descriptors):
             label = self.descriptor_label(descriptor)
             state = "blackout" if index < len(self.projection_window.media_widgets) and self.projection_window.media_widgets[index].blackout_enabled else "visível"
             lines.append(f"Parte {index + 1}: {label} [{state}]")
         lines.append("")
-        lines.append("As abas preparam a prévia. Use ▶ Projetar para espelhar todas as partes.")
+        lines.append("A prévia só aparece aqui depois de ⬆ Enviar ao telão.")
         return "\n".join(lines)
 
     @staticmethod
@@ -2582,11 +2728,8 @@ class MainWindow(
         for index in range(total):
             source = self.media_widgets[index]
             target = self.projection_window.media_widgets[index]
-            if source.current_type != "video" or target.current_type != "video":
-                continue
-            if os.path.abspath(source.current_path or "") != os.path.abspath(target.current_path or ""):
-                continue
-            target.sync_video_from(source)
+            if self.is_linked(index) and source.current_type == target.current_type == "video":
+                target.sync_video_from(source)
         self.enforce_video_audio_policy()
 
     @staticmethod
@@ -2601,14 +2744,16 @@ class MainWindow(
     def toggle_operation_mode(self):
         self.is_operation_mode = not self.is_operation_mode
         self.left_tabs.setVisible(not self.is_operation_mode)
-        self.mode_button.setText("👁" if self.is_operation_mode else "👁")
         self.request_save_session()
 
-    def toggle_blackout(self):
+    def update_blackout_button(self):
+        self.blackout_button.setText("↩ Mostrar" if self.blackout_enabled else "⚫ Blackout")
+
+    def toggle_blackout(self, _checked=False):
         self.blackout_enabled = not self.blackout_enabled
         for widget in self.projection_window.media_widgets:
             widget.set_blackout(self.blackout_enabled)
-        self.blackout_button.setText("↩" if self.blackout_enabled else "⚫")
+        self.update_blackout_button()
         # Blackout only hides/shows the projection; it must not alter playback.
         self.request_save_session()
         self.update_global_status()
@@ -2654,7 +2799,7 @@ class MainWindow(
         del items[RECENT_MEDIA_LIMIT:]
 
     def show_shortcuts(self):
-        QMessageBox.information(self, "Atalhos", SHORTCUT_HELP_TEXT + "\nCtrl+Enter: enviar parte selecionada ao vivo")
+        QMessageBox.information(self, "Atalhos", SHORTCUT_HELP_TEXT.replace(" | ", "\n"))
 
     def show_quick_help(self):
         QMessageBox.information(self, "Manual rápido", FIRST_RUN_HELP_TEXT)
