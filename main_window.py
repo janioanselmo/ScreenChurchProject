@@ -1419,15 +1419,6 @@ class MainWindow(
         """Call before loading a preview: the output keeps what it shows."""
         self.set_linked(panel_index, False)
 
-    def selected_projection_part_indices(self):
-        """Return all panel indices that will be projected.
-
-        v40 removes per-part projection checkboxes. The operator now uses a
-        single Projetar command, and all existing parts are mirrored to the
-        output. Individual visibility remains controlled by each part blackout.
-        """
-        return list(range(len(self.media_widgets)))
-
     def project_all_previews_to_output(self, announce=True):
         """Copy preview content to the projection output.
 
@@ -1758,13 +1749,6 @@ class MainWindow(
         self.select_panel(panel_index)
         self.request_save_session()
 
-    def descriptor_signature(self, descriptor):
-        """Return a stable signature to avoid duplicate live sends."""
-        try:
-            return json.dumps(descriptor or {}, sort_keys=True, ensure_ascii=False)
-        except TypeError:
-            return repr(descriptor)
-
     def descriptor_content_signature(self, descriptor):
         """Return a signature that ignores transient playback position/state."""
         descriptor = dict(descriptor or {})
@@ -1818,11 +1802,6 @@ class MainWindow(
         sent = [self.send_panel_to_live(index, announce=False) for index in range(len(self.media_widgets))]
         if any(sent):
             self.show_status_message(f"{sum(sent)} parte(s) enviada(s) ao telão.", 4000)
-
-    def refresh_projection_media_from_preview(self, panel_index):
-        """Compatibility hook: preview changes no longer auto-send live."""
-        self.refresh_panel_status(panel_index)
-        self.update_global_status()
 
     def clear_panel(self, panel_index, _checked=False):
         self.prepare_preview_change(panel_index)
@@ -2273,14 +2252,6 @@ class MainWindow(
         self.save_local_libraries()
         self.show_status_message("Mídia removida da biblioteca.", 3000)
 
-    def send_selected_media_to_live(self):
-        path = self.selected_media_path()
-        if not path:
-            return
-        panel_index = self.media_target_panel_index()
-        if self.load_panel_media(panel_index, path, announce=False):
-            self.send_panel_to_live(panel_index)
-
     def load_selected_media_to_selected_panel(self):
         path = self.selected_media_path()
         if path:
@@ -2381,12 +2352,6 @@ class MainWindow(
             list_item.setData(Qt.UserRole, item)
             self.service_list.addItem(list_item)
         self.request_save_session()
-
-    def add_current_preview_to_service(self):
-        descriptor = self.media_widgets[self.selected_panel_index].media_descriptor()
-        label = descriptor.get("title") or os.path.basename(descriptor.get("path", "")) or "Item"
-        self.service_items.append({"label": label, "descriptor": descriptor})
-        self.refresh_service_list()
 
     def load_service_item_to_preview(self, item):
         data = item.data(Qt.UserRole)

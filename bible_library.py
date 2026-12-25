@@ -365,49 +365,6 @@ class BibleLibraryMixin:
         self.bible_result_title = reference
         self.bible_result_text.setPlainText(body)
 
-    def search_bible_word(self):
-        version = self.current_bible_version()
-        term = self.bible_search_edit.text().strip().lower()
-        if not version or not term:
-            return
-        results = []
-        for book in version.get("books", []):
-            for chapter in book.get("chapters", []):
-                for verse in chapter.get("verses", []):
-                    text = verse.get("text", "")
-                    if term in text.lower():
-                        results.append(f"{book.get('name')} {chapter.get('number')}:{verse.get('number')} — {text}")
-                        if len(results) >= 50:
-                            break
-        self.bible_result_title = f"Busca: {term}"
-        self.bible_result_text.setPlainText("\n\n".join(results) or "Nenhum resultado encontrado.")
-
-    def bible_result_descriptor(self):
-        return {
-            "type": "text",
-            "kind": "bíblia",
-            "title": self.bible_result_title or "Bíblia",
-            "body": self.bible_result_text.toPlainText().strip(),
-            "footer": self.bible_version_combo.currentText(),
-            "options": {"text_case": self.bible_text_case, "background_type": "none", "background_path": ""},
-        }
-
-    def send_bible_result_to_preview(self):
-        descriptor = self.bible_result_descriptor()
-        if descriptor["body"]:
-            panel_index = self.target_panel_index()
-            self.load_descriptor_to_preview(descriptor, panel_index)
-
-    def send_bible_result_to_live(self):
-        self.send_bible_result_to_preview()
-        self.send_panel_to_live(self.target_panel_index())
-
-    def add_bible_result_to_service(self):
-        descriptor = self.bible_result_descriptor()
-        if descriptor["body"]:
-            self.service_items.append({"label": descriptor["title"], "descriptor": descriptor})
-            self.refresh_service_list()
-
     # ------------------------------------------------------------------
     # Service plan
     # ------------------------------------------------------------------

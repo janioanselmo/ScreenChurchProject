@@ -180,67 +180,6 @@ class SongLibraryMixin:
         else:
             self.song_default_background_label.setText("Fundo padrão: sem fundo")
 
-    def choose_song_default_background(self, media_type):
-        filename = self.choose_text_background_file(media_type)
-        if not filename:
-            return
-        self.song_default_background_type = media_type
-        self.song_default_background_path = filename
-        self.refresh_song_background_label()
-
-    def clear_song_default_background(self):
-        self.song_default_background_type = "none"
-        self.song_default_background_path = ""
-        self.refresh_song_background_label()
-
-    def choose_song_slide_background(self, media_type):
-        item = self.song_section_list.currentItem()
-        if not item:
-            QMessageBox.information(self, "Slide", "Selecione um slide antes de escolher o fundo.")
-            return
-        filename = self.choose_text_background_file(media_type)
-        if not filename:
-            return
-        data = item.data(Qt.UserRole) or {}
-        data["background"] = {"type": media_type, "path": filename}
-        item.setData(Qt.UserRole, data)
-        row = self.song_section_list.row(item)
-        self.refresh_song_slide_item(row)
-
-    def clear_song_slide_background(self):
-        item = self.song_section_list.currentItem()
-        if not item:
-            return
-        data = item.data(Qt.UserRole) or {}
-        data["background"] = None
-        item.setData(Qt.UserRole, data)
-        self.refresh_song_slide_item(self.song_section_list.row(item))
-
-    def choose_text_background_file(self, media_type):
-        if media_type == "image":
-            filter_text = "Imagens (*.png *.jpg *.jpeg *.bmp *.gif *.webp)"
-            title = "Selecionar imagem de fundo"
-        else:
-            filter_text = "Vídeos (*.mp4 *.mov *.mkv *.avi *.wmv *.flv)"
-            title = "Selecionar vídeo de fundo"
-        filename, _ = QFileDialog.getOpenFileName(self, title, "", filter_text)
-        return filename
-
-    def refresh_song_slide_item(self, row):
-        if row < 0 or row >= self.song_section_list.count():
-            return
-        item = self.song_section_list.item(row)
-        data = item.data(Qt.UserRole) or {}
-        text = data.get("text", "")
-        background = data.get("background")
-        preview = "\n".join(line.strip() for line in text.splitlines() if line.strip())
-        preview = preview[:130] + ("..." if len(preview) > 130 else "")
-        bg_marker = ""
-        if isinstance(background, dict) and background.get("path"):
-            bg_marker = "\n🖼/🎞 fundo próprio"
-        item.setText(f"Slide {row + 1}\n\n{preview}{bg_marker}")
-        item.setToolTip(text)
-
     def current_song_data_for_title(self):
         """Small helper with current title/author fields."""
         return {
@@ -281,16 +220,6 @@ class SongLibraryMixin:
             "default_background": default_background,
             "sections": sections,
         }
-
-    def save_current_song_section(self):
-        """Compatibility method: raw lyrics are converted to slides automatically."""
-        self.update_song_slides_from_raw()
-
-    def save_song_from_form(self):
-        self.save_song_data(
-            self.current_song_data_from_form(),
-            previous_title=self.selected_song_from_list().get("title"),
-        )
 
     def delete_current_song(self):
         song = self.selected_song_from_list()
@@ -363,10 +292,6 @@ class SongLibraryMixin:
             self.song_section_list.setCurrentRow(0)
         self._updating_song_form = False
 
-    def load_song_section_to_form(self, item):
-        """Compatibility method kept for older signal connections."""
-        return
-
     def selected_song_section_descriptor(self):
         self.update_song_slides_from_raw()
         item = self.song_section_list.currentItem()
@@ -431,15 +356,6 @@ class SongLibraryMixin:
         if descriptor["body"]:
             panel_index = self.song_target_panel_index()
             self.load_descriptor_to_preview(descriptor, panel_index)
-
-    def send_song_section_to_live(self):
-        """Compatibility method for older buttons.
-
-        Song slides now use a direct live workflow: double-clicking a slide
-        loads it to the selected lyrics destination and opens/synchronizes the
-        projection automatically.
-        """
-        self.project_selected_song_section_live()
 
     def project_selected_song_section_live(self):
         """Project the selected song slide immediately.
