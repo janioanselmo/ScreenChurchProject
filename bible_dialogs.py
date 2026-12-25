@@ -645,16 +645,6 @@ class BibleNavigatorDialog(QDialog):
             "QPushButton:hover { background: #5f5f5f; }"
         )
 
-    def should_parse_as_reference(self, text):
-        """Avoid interpreting numeric book prefixes as complete references."""
-        value = str(text or "").strip()
-        if not value:
-            return False
-        normalized = self.navigator.normalize_text(value.replace(" ", ""))
-        if normalized in {"1", "2", "3"}:
-            return False
-        return bool(re.search(r"\d", value) and re.search(r"[A-Za-zÀ-ÿ]", value))
-
     def keyPressEvent(self, event):
         if event.text() and event.text().strip() and not self.search_edit.hasFocus():
             self.open_quick_search(event.text())
@@ -920,20 +910,6 @@ class BibleNavigatorDialog(QDialog):
                 return book
         return None
 
-    def matching_book_names(self, query):
-        version = self.current_version()
-        if not version:
-            return []
-        normalized = self.normalize_text(str(query).replace(" ", ""))
-        names = []
-        for book in version.get("books", []):
-            name = book.get("name", "")
-            abbrev = self.book_abbreviation(name)
-            haystack = self.normalize_text(name.replace(" ", "") + abbrev)
-            if normalized in haystack:
-                names.append(name)
-        return names
-
     def select_range_in_list(self, start, end):
         for row in range(self.verse_list.count()):
             verse = self.verse_list.item(row).data(Qt.UserRole)
@@ -1126,13 +1102,6 @@ class BibleNavigatorDialog(QDialog):
             panel_index,
             f"Versículo projetado: {descriptor.get('title', 'Bíblia')}",
         )
-
-    def send_selected_live(self):
-        """Compatibility method: Bible actions prepare preview only.
-
-        Use the "Enviar ao telão" button of the part to send it live.
-        """
-        self.load_selected_preview()
 
     def add_favorite(self):
         descriptor = self.selected_descriptor()

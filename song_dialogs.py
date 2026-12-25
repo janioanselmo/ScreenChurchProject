@@ -278,16 +278,6 @@ class OnlineSongSearchDialog(QDialog):
         url = "https://www.google.com/search?q=" + urllib.parse.quote_plus(query)
         webbrowser.open(url)
 
-    def open_selected_result(self):
-        """Open the selected result in the browser as a manual fallback."""
-        item = self.results_list.currentItem()
-        if not item:
-            return
-        data = item.data(Qt.UserRole)
-        if data and data.get("url"):
-            self.prefill_from_selected_result()
-            webbrowser.open(data["url"])
-
     def load_selected_result_lyrics(self):
         """Fetch selected result, extract plain lyrics, and open the song editor.
 
