@@ -14,6 +14,7 @@ Formato: [Keep a Changelog](https://keepachangelog.com/), milestones v40 → v57
 - **Letras e Bíblia sobre os vídeos**: em uma parte com camadas, slides e versículos entram por cima dos vídeos e mudam com as setas, sem reiniciar os vídeos. O público só vê o que foi enviado.
 - **Vídeo com defeito nas camadas**: o outro vídeo e o texto continuam.
 - **Aparência com as setas**: cor, tamanho e maiúsculas mudados durante a projeção valem também para os próximos versículos e slides.
+- **Fechar o programa**: não termina mais com erro do Windows, o que às vezes acontecia com o telão usado.
 - **Biblioteca**: mídia ou música removida continua fora da lista ao reabrir o programa. O arquivo nunca é apagado, e adicionar de novo o traz de volta sem criar outra cópia. Música renomeada não volta mais com o título antigo.
 - Ainda não há: som nas camadas, imagem ou logotipo como camada, outros modos de mistura.
 
@@ -22,6 +23,7 @@ Formato: [Keep a Changelog](https://keepachangelog.com/), milestones v40 → v57
 - **Lyrics and Bible over the videos**: in a part with layers, slides and verses go over the videos and change with the arrow keys, without restarting the videos. The audience only sees what was sent.
 - **Broken video in the layers**: the other video and the text go on.
 - **Looks with the arrow keys**: color, size and upper case changed during the projection also apply to the next verses and slides.
+- **Closing the program**: it no longer ends with a Windows error, which sometimes happened after using the output.
 - **Library**: a removed media or song stays out of the list after reopening the program. The file is never deleted, and adding it again brings it back without another copy. A renamed song no longer comes back with the old title.
 - Not yet: sound in layers, picture or logo as a layer, other blend modes.
 

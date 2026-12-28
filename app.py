@@ -1,5 +1,6 @@
 import sys
 
+from PyQt5 import sip
 from PyQt5.QtWidgets import QApplication
 
 from constants import DARK_APP_STYLESHEET
@@ -18,4 +19,9 @@ def main():
     app.setStyleSheet(DARK_APP_STYLESHEET)
     window = MainWindow()
     window.show()
-    return app.exec_()
+    code = app.exec_()
+    # The windows go first: destroyed after QApplication, they may crash the
+    # program on the way out (seen with the output open).
+    sip.delete(window.projection_window)
+    sip.delete(window)
+    return code
