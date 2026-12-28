@@ -54,3 +54,9 @@ coverage.xml
 .env.*
 !.env.example
 *.pyc
+
+# Mídias e traduções de terceiros ficam no PC; a TB é a única versionada
+ScreenChurchData/bibles/*.json
+!ScreenChurchData/bibles/TB.json
+ScreenChurchData/media/videos/*
+!ScreenChurchData/media/videos/.gitkeep

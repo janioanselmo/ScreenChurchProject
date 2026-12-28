@@ -115,7 +115,7 @@ Aceita dois formatos:
 
 Mapeamento automático das siglas: `ACF`, `ARA`, `ARC`, `AS21`, `JFAA`, `KJA`, `KJF`, `NAA`, `NBV`, `NTLH`, `NVI`, `NVT`, `TB`.
 
-Coloque os `.json` em `ScreenChurchData/bibles/` e use **Arquivo → Atualizar biblioteca**. Traduções podem ser protegidas por direitos autorais — use apenas versões autorizadas.
+Coloque os `.json` em `ScreenChurchData/bibles/` e use **Arquivo → Atualizar biblioteca**. Traduções podem ser protegidas por direitos autorais — use apenas versões autorizadas. O repositório traz só a `TB`; as outras são colocadas por você.
 
 ### Músicas
 
@@ -276,7 +276,7 @@ Folders: videos, images, backgrounds, Bible JSON files, services, themes.
 
 ### Bible JSON
 
-Two formats accepted: **damarals/biblias** and the native ScreenChurch format. Automatic abbreviation mapping for ACF, ARA, ARC, AS21, JFAA, KJA, KJF, NAA, NBV, NTLH, NVI, NVT, TB. Drop `.json` files into `ScreenChurchData/bibles/` and use **File → Refresh library**. Some translations are copyrighted — use only authorized versions.
+Two formats accepted: **damarals/biblias** and the native ScreenChurch format. Automatic abbreviation mapping for ACF, ARA, ARC, AS21, JFAA, KJA, KJF, NAA, NBV, NTLH, NVI, NVT, TB. Drop `.json` files into `ScreenChurchData/bibles/` and use **File → Refresh library**. Some translations are copyrighted — use only authorized versions. The repository ships only `TB`; you add the others.
 
 ### Songs
 
