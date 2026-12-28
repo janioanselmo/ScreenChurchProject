@@ -155,6 +155,7 @@ Regras importantes:
 - **Blackout por parte** oculta sem pausar/reiniciar vídeo e continua ligado ao trocar conteúdo, mudar item da lista ou usar as setas. Sai pelo próprio botão, por **▶ Projetar** ou por duplo clique em slide/versículo.
 - **Intervalo de versículos** (`João 3:16-18` ou seleção com Shift/Ctrl) vai inteiro ao telão; a seta para frente segue do último versículo.
 - **Projetor desligado**: o telão fecha, o layout é mantido e volta a valer quando o projetor reaparecer. O programa não projeta no monitor do operador por engano.
+- **Remover da biblioteca** (mídia ou música) nunca apaga o arquivo do disco. Arquivos dentro de `ScreenChurchData/` voltam à lista ao reabrir o programa ou em **Arquivo → Atualizar biblioteca**; para não voltarem, tire-os da pasta.
 - **Backup** não inclui a pasta `backups/` e pode ser cancelado.
 - **Duplo clique em slide/versículo** projeta diretamente e ativa navegação por setas no que está ao vivo.
 
@@ -313,6 +314,7 @@ Important rules:
 - **Per-part Blackout** hides without pausing/restarting video and stays on when content, playlist item or slide (arrow keys) changes. It is removed by its own button, by **▶ Project** or by double-clicking a slide/verse.
 - **Verse ranges** (`João 3:16-18` or Shift/Ctrl selection) are projected whole; the forward arrow continues after the last verse.
 - **Projector unplugged**: the output closes, the layout is kept and applies again when the projector is back. The program never projects over the operator's monitor by mistake.
+- **Removing from the library** (media or song) never deletes the file from the disk. Files inside `ScreenChurchData/` come back to the list when the program is reopened or on **File → Refresh library**; move them out of the folder to keep them off the list.
 - **Backup** leaves out the `backups/` folder and can be cancelled.
 - **Double-clicking a slide/verse** auto-projects and enables arrow-key navigation on live content.
 
