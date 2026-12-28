@@ -87,8 +87,8 @@ def test_import_keeps_existing_song_when_refused(window, boxes):
 
 
 def test_background_per_slide_is_saved(make_window):
-    image = {"type": "image", "path": os.path.normpath("C:/fundos/a.png")}
-    video = {"type": "video", "path": os.path.normpath("C:/fundos/b.mp4")}
+    image = {"type": "image", "path": os.path.abspath("fundos/a.png")}
+    video = {"type": "video", "path": os.path.abspath("fundos/b.mp4")}
     window = make_window()
     editor = song_library.SongEditorDialog(window, song("Santo", "Ana", "um\n\ncoro\n\ndois\n\ncoro"))
     editor._refresh_slides()
