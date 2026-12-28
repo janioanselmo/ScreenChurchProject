@@ -1,3 +1,11 @@
+import os
+
+# The VERSION file is the only place with the number; the executable takes it along.
+with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "VERSION"), encoding="utf-8") as _file:
+    APP_VERSION = _file.read().strip()
+
+PROJECT_URL = "https://github.com/janioanselmo/ScreenChurchProject"
+
 APP_NAME = "ScreenChurchProject"
 ORGANIZATION_NAME = "Janio Anselmo"
 PRESET_FILE_EXTENSION = ".scpreset.json"

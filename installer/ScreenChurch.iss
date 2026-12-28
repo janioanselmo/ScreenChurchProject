@@ -1,32 +1,38 @@
-#define MyAppName "ScreenChurch"
-; MyAppVersion can be overridden by ISCC /DMyAppVersion=X.Y.Z (the PowerShell
-; build script reads the top-level VERSION file and passes it here). The
-; #ifndef keeps a manual ISCC run working out of the box.
-#ifndef MyAppVersion
-  #define MyAppVersion "1.0.0"
+; To test the installer without touching the installed program, compile a copy
+; with another identity: ISCC /DMyAppName=ScreenChurchTeste /DMyAppId=ScreenChurchTeste /O<folder>
+#ifndef MyAppName
+  #define MyAppName "ScreenChurch"
 #endif
+#ifndef MyAppId
+  #define MyAppId "{{6F56E12E-9913-4ED4-9146-DF771C06F393}"
+#endif
+; The VERSION file is the only place with the number.
+#define VersionFile FileOpen(AddBackslash(SourcePath) + "..\VERSION")
+#define MyAppVersion Trim(FileRead(VersionFile))
+#expr FileClose(VersionFile)
 #define MyAppPublisher "Jânio Anselmo, Eng. Me"
-#define MyAppURL "mailto:janio@ensa.com.br"
+#define MyAppURL "https://github.com/janioanselmo/ScreenChurchProject"
 #define MyAppExeName "ScreenChurch.exe"
 
 [Setup]
-AppId={{6F56E12E-9913-4ED4-9146-DF771C06F393}
+AppId={#MyAppId}
 AppName={#MyAppName}
 AppVersion={#MyAppVersion}
+VersionInfoVersion={#MyAppVersion}
 AppPublisher={#MyAppPublisher}
 AppPublisherURL={#MyAppURL}
 AppSupportURL={#MyAppURL}
 AppUpdatesURL={#MyAppURL}
-DefaultDirName={localappdata}\Programs\ScreenChurch
-DefaultGroupName=ScreenChurch
+DefaultDirName={localappdata}\Programs\{#MyAppName}
+DefaultGroupName={#MyAppName}
 DisableProgramGroupPage=yes
 OutputDir=Output
-OutputBaseFilename=ScreenChurch_Setup_v{#MyAppVersion}
+OutputBaseFilename={#MyAppName}_Setup_v{#MyAppVersion}
 Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern
 PrivilegesRequired=lowest
-ArchitecturesAllowed=x64
+ArchitecturesAllowed=x64os
 UninstallDisplayIcon={app}\{#MyAppExeName}
 SetupLogging=yes
 
@@ -37,6 +43,10 @@ Name: "english"; MessagesFile: "compiler:Default.isl"
 [Tasks]
 Name: "desktopicon"; Description: "Criar atalho na Área de Trabalho"; GroupDescription: "Atalhos:"; Flags: unchecked
 
+[InstallDelete]
+; Qt libraries of an older version that this one no longer uses.
+Type: filesandordirs; Name: "{app}\_internal\PyQt5"
+
 [Files]
 Source: "..\dist\ScreenChurch\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
@@ -44,8 +54,8 @@ Source: "..\dist\ScreenChurch\*"; DestDir: "{app}"; Flags: ignoreversion recurse
 ; (OneDrive), which left an empty copy there.
 
 [Icons]
-Name: "{autoprograms}\ScreenChurch"; Filename: "{app}\{#MyAppExeName}"; WorkingDir: "{app}"
-Name: "{autodesktop}\ScreenChurch"; Filename: "{app}\{#MyAppExeName}"; WorkingDir: "{app}"; Tasks: desktopicon
+Name: "{autoprograms}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; WorkingDir: "{app}"
+Name: "{autodesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; WorkingDir: "{app}"; Tasks: desktopicon
 
 [Run]
 Filename: "{app}\{#MyAppExeName}"; Description: "Abrir o ScreenChurch"; Flags: nowait postinstall skipifsilent

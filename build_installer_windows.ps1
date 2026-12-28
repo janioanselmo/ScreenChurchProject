@@ -2,13 +2,8 @@ $ErrorActionPreference = "Stop"
 
 Write-Host "ScreenChurch - build completo: EXE + instalador Inno Setup" -ForegroundColor Cyan
 
-# Single source of truth for the application version.
-$versionFile = Join-Path $PSScriptRoot "VERSION"
-if (Test-Path $versionFile) {
-    $appVersion = (Get-Content $versionFile -TotalCount 1).Trim()
-} else {
-    $appVersion = "1.0.0"
-}
+# Single source of truth for the application version (the .iss reads it too).
+$appVersion = (Get-Content (Join-Path $PSScriptRoot "VERSION") -TotalCount 1).Trim()
 Write-Host "Versao do app: $appVersion" -ForegroundColor Cyan
 
 Write-Host "1/3 - Gerando executavel com PyInstaller..." -ForegroundColor Cyan
@@ -27,7 +22,10 @@ if (-not $iscc) {
 }
 
 Write-Host "3/3 - Gerando instalador..." -ForegroundColor Cyan
-& $iscc "/DMyAppVersion=$appVersion" "$PSScriptRoot\installer\ScreenChurch.iss"
+& $iscc "$PSScriptRoot\installer\ScreenChurch.iss"
+if ($LASTEXITCODE -ne 0) { throw "O Inno Setup falhou (codigo $LASTEXITCODE)." }
 
-Write-Host "OK: instalador gerado em installer\Output\ScreenChurch_Setup_v$appVersion.exe" -ForegroundColor Green
+$setup = "$PSScriptRoot\installer\Output\ScreenChurch_Setup_v$appVersion.exe"
+Write-Host "OK: instalador gerado em $setup" -ForegroundColor Green
+Write-Host "SHA-256: $((Get-FileHash $setup -Algorithm SHA256).Hash)" -ForegroundColor Green
 Write-Host "Observacao: em maquinas de uso, instale tambem o VLC Media Player 64-bit." -ForegroundColor Yellow

@@ -23,24 +23,23 @@ _LOG_FILENAME = "crash.log"
 
 
 def _resolve_logs_dir() -> str:
-    """Mirror DataStorageMixin.default_data_root, without needing the mixin.
+    """Mirror DataStorageMixin.setup_data_directories, without needing the mixin.
 
     Used at startup before MainWindow exists. Kept intentionally simple: it
     must not raise, even if Documents/HOME is missing.
     """
     base = os.path.dirname(os.path.abspath(__file__))
     portable = os.path.join(base, "ScreenChurchData")
-    if os.path.isdir(portable):
+    env_root = os.environ.get("SCREENCHURCH_DATA_DIR")
+    if env_root:
+        root = env_root
+    elif os.path.isdir(portable):
         root = portable
     else:
-        env_root = os.environ.get("SCREENCHURCH_DATA_DIR")
-        if env_root:
-            root = env_root
-        else:
-            documents = os.path.join(os.path.expanduser("~"), "Documents")
-            if not os.path.isdir(documents):
-                documents = os.path.expanduser("~")
-            root = os.path.join(documents, "ScreenChurchData")
+        documents = os.path.join(os.path.expanduser("~"), "Documents")
+        if not os.path.isdir(documents):
+            documents = os.path.expanduser("~")
+        root = os.path.join(documents, "ScreenChurchData")
     logs_dir = os.path.join(root, "logs")
     try:
         os.makedirs(logs_dir, exist_ok=True)

@@ -43,6 +43,7 @@ from bible_dialogs import (
 )
 from constants import (
     APP_NAME,
+    APP_VERSION,
     DEFAULT_LAYOUT_PRESETS,
     DEFAULT_PANEL_HEIGHT,
     DEFAULT_PANEL_WIDTH,
@@ -60,6 +61,7 @@ from constants import (
     ORGANIZATION_NAME,
     PRESET_FILE_EXTENSION,
     PRESET_SCHEMA_VERSION,
+    PROJECT_URL,
     RECENT_MEDIA_LIMIT,
     SEEK_STEP_MS,
     SHORTCUT_HELP_TEXT,
@@ -78,6 +80,7 @@ from song_library import SongLibraryMixin
 
 SEND_TEXT = "⬆ Enviar ao telão"
 OUTPUT_TEST_MS = 6000
+INI_FORMAT = QSettings.IniFormat
 
 
 def named_button(icon, name):
@@ -85,6 +88,19 @@ def named_button(icon, name):
     button = QPushButton(f"{icon}\n{name}")
     button.setStyleSheet("font-size: 11px; padding: 3px 5px;")
     return button
+
+
+def open_settings():
+    """Settings of the program, in the Registry.
+
+    With SCREENCHURCH_DATA_DIR they stay inside that folder, so that a test
+    profile never changes the settings of the installed program.
+    """
+    data_root = os.environ.get("SCREENCHURCH_DATA_DIR")
+    if data_root:
+        path = os.path.join(os.path.abspath(data_root), "config", "settings.ini")
+        return QSettings(path, INI_FORMAT)
+    return QSettings(ORGANIZATION_NAME, APP_NAME)
 
 
 class MainWindow(
@@ -98,7 +114,7 @@ class MainWindow(
     def __init__(self):
         super().__init__()
 
-        self.settings = QSettings(ORGANIZATION_NAME, APP_NAME)
+        self.settings = open_settings()
         self.media_widgets = []
         self.panel_containers = []
         self.panel_status_labels = []
@@ -2774,12 +2790,10 @@ class MainWindow(
             self,
             "Sobre",
             (
-                "ScreenChurch Project\n"
+                f"ScreenChurch {APP_VERSION}\n"
                 "Software de projeção para igrejas.\n\n"
-                "Desenvolvedor:\n"
-                "Jânio Anselmo, Eng. Me\n\n"
-                "E-mail: janio@ensa.com.br\n"
-                "Telefone: +55 (48) 3017-1000\n\n"
+                "Desenvolvedor: Jânio Anselmo, Eng. Me\n"
+                f"{PROJECT_URL}\n\n"
                 "Python + PyQt5 + VLC."
             ),
         )

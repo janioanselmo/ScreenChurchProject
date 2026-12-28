@@ -4,32 +4,40 @@
 Build target: Windows GUI application without debug/terminal console.
 The VLC application itself is not bundled; install VLC Media Player 64-bit on
 machines that will reproduce videos.
+
+PyInstaller's own hooks collect the Qt modules the code imports. Do not go back
+to collect_submodules("PyQt5"): it brings dozens of unused Qt modules.
 """
 
-from PyInstaller.utils.hooks import collect_data_files, collect_submodules
+import os
 
-block_cipher = None
+from PyInstaller.utils.win32.versioninfo import (
+    FixedFileInfo,
+    StringFileInfo,
+    StringStruct,
+    StringTable,
+    VarFileInfo,
+    VarStruct,
+    VSVersionInfo,
+)
 
-hiddenimports = collect_submodules("PyQt5") + ["vlc"]
-datas = collect_data_files("PyQt5")
-
+with open(os.path.join(SPECPATH, "VERSION"), encoding="utf-8") as handle:
+    version = handle.read().strip()
+numbers = tuple(int(part) for part in version.split(".")) + (0,)
 
 a = Analysis(
     ["screenChurch.py"],
     pathex=[],
     binaries=[],
-    datas=datas,
-    hiddenimports=hiddenimports,
+    datas=[("VERSION", ".")],
+    hiddenimports=["vlc"],
     hookspath=[],
     hooksconfig={},
     runtime_hooks=[],
     excludes=[],
-    win_no_prefer_redirects=False,
-    win_private_assemblies=False,
-    cipher=block_cipher,
     noarchive=False,
 )
-pyz = PYZ(a.pure, a.zipped_data, cipher=block_cipher)
+pyz = PYZ(a.pure)
 
 exe = EXE(
     pyz,
@@ -40,21 +48,40 @@ exe = EXE(
     debug=False,
     bootloader_ignore_signals=False,
     strip=False,
-    upx=True,
+    upx=False,
     console=False,
     disable_windowed_traceback=False,
     argv_emulation=False,
     target_arch=None,
     codesign_identity=None,
     entitlements_file=None,
+    version=VSVersionInfo(
+        ffi=FixedFileInfo(filevers=numbers, prodvers=numbers),
+        kids=[
+            StringFileInfo(
+                [
+                    StringTable(
+                        "041604B0",
+                        [
+                            StringStruct("FileDescription", "ScreenChurch"),
+                            StringStruct("ProductName", "ScreenChurch"),
+                            StringStruct("FileVersion", version),
+                            StringStruct("ProductVersion", version),
+                            StringStruct("LegalCopyright", "Janio Anselmo"),
+                            StringStruct("OriginalFilename", "ScreenChurch.exe"),
+                        ],
+                    )
+                ]
+            ),
+            VarFileInfo([VarStruct("Translation", [0x0416, 1200])]),
+        ],
+    ),
 )
 coll = COLLECT(
     exe,
     a.binaries,
-    a.zipfiles,
     a.datas,
     strip=False,
-    upx=True,
-    upx_exclude=[],
+    upx=False,
     name="ScreenChurch",
 )

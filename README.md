@@ -49,7 +49,9 @@ Executável + instalador Inno Setup:
 .\build_installer_windows.ps1
 ```
 
-Ou duplo clique em `build_installer_windows.bat`. Saída do instalador: `installer\Output\ScreenChurch_Setup_v1.1.0.exe`.
+Ou duplo clique em `build_installer_windows.bat`. Saída do instalador: `installer\Output\ScreenChurch_Setup_v<versão>.exe`. O número vem só do arquivo `VERSION`.
+
+O instalador pronto fica nas [Releases](https://github.com/janioanselmo/ScreenChurchProject/releases), não no repositório.
 
 O instalador coloca o programa em `%LOCALAPPDATA%\Programs\ScreenChurch` . O programa cria os dados em `Documents\ScreenChurchData`, dentro da pasta do usuário, na primeira abertura. O **VLC 64-bit não é empacotado** — o instalador avisa se ele não estiver presente.
 
@@ -59,8 +61,8 @@ O instalador coloca o programa em `%LOCALAPPDATA%\Programs\ScreenChurch` . O pro
 
 O programa procura dados nesta ordem:
 
-1. `ScreenChurchData/` ao lado dos `.py` (modo portátil)
-2. Variável de ambiente `SCREENCHURCH_DATA_DIR`
+1. Variável de ambiente `SCREENCHURCH_DATA_DIR` (perfil separado: as configurações também ficam nela, em `config/settings.ini`)
+2. `ScreenChurchData/` ao lado dos `.py` (modo portátil)
 3. `Documents/ScreenChurchData` na pasta do usuário (não a do OneDrive)
 
 Estrutura criada automaticamente:
@@ -253,7 +255,9 @@ Executable + Inno Setup installer:
 .\build_installer_windows.ps1
 ```
 
-Or double-click `build_installer_windows.bat`. Installer output: `installer\Output\ScreenChurch_Setup_v1.1.0.exe`.
+Or double-click `build_installer_windows.bat`. Installer output: `installer\Output\ScreenChurch_Setup_v<version>.exe`. The number comes only from the `VERSION` file.
+
+The ready installer is in the [Releases](https://github.com/janioanselmo/ScreenChurchProject/releases), not in the repository.
 
 The installer puts the program in `%LOCALAPPDATA%\Programs\ScreenChurch` . The program creates its data in `Documents\ScreenChurchData`, inside the user folder, on first start. **VLC 64-bit is not bundled** — the installer warns if it is missing.
 
@@ -263,8 +267,8 @@ The installer puts the program in `%LOCALAPPDATA%\Programs\ScreenChurch` . The p
 
 Search order:
 
-1. `ScreenChurchData/` next to the `.py` files (portable mode)
-2. `SCREENCHURCH_DATA_DIR` environment variable
+1. `SCREENCHURCH_DATA_DIR` environment variable (separate profile: the settings stay in it too, in `config/settings.ini`)
+2. `ScreenChurchData/` next to the `.py` files (portable mode)
 3. `Documents/ScreenChurchData` in the user folder (not the OneDrive one)
 
 The folder layout matches the PT-BR section above. Logs (including `crash.log`) live under `ScreenChurchData/logs/`.

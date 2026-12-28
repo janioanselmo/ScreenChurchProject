@@ -7,7 +7,23 @@ Formato: [Keep a Changelog](https://keepachangelog.com/), milestones v40 → v57
 
 ---
 
-## [1.1.0] — Não lançado / Unreleased — Telão, prévia e facilidade de uso / Output, preview and usability
+## [1.1.1] — 2026-12-28 — Primeira versão pública / First public release
+
+### 🇧🇷 PT-BR
+- **Instalador menor**: só os módulos do Qt que o programa usa.
+- **Versão única**: executável, instalador e **Ajuda → Sobre** leem o arquivo `VERSION`.
+- **Perfil separado**: com `SCREENCHURCH_DATA_DIR`, as configurações e o `crash.log` ficam na mesma pasta dos dados.
+- **Biblioteca**: teste garante que remover um item nunca apaga o arquivo do disco.
+
+### 🇺🇸 English
+- **Smaller installer**: only the Qt modules the program uses.
+- **Single version**: executable, installer and **Ajuda → Sobre** (about) read the `VERSION` file.
+- **Separate profile**: with `SCREENCHURCH_DATA_DIR`, settings and `crash.log` stay in the data folder.
+- **Library**: a test ensures that removing an item never deletes the file from the disk.
+
+---
+
+## [1.1.0] — 2026-12-24 — Uso interno / Internal — Telão, prévia e facilidade de uso / Output, preview and usability
 
 ### 🇧🇷 PT-BR
 - **Telão**: cobre sempre o monitor inteiro e as partes se ajustam à resolução (antes abria com 640×1080 e recusava layouts em projetor menor). Botões **Detectar** e **Testar**. Projetor ligado, desligado ou com outra resolução é reconhecido com o programa aberto. Tamanhos em porcentagem, ou fixos em pixels.
