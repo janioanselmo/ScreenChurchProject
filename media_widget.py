@@ -1,7 +1,7 @@
 import os
 import sys
 
-from PyQt5.QtCore import QPropertyAnimation, QTimer, Qt, QUrl, pyqtSignal
+from PyQt5.QtCore import QPropertyAnimation, QSize, QTimer, Qt, QUrl, pyqtSignal
 from PyQt5.QtGui import QFont, QPixmap
 from PyQt5.QtMultimedia import QMediaContent, QMediaPlayer
 from PyQt5.QtMultimediaWidgets import QVideoWidget
@@ -19,6 +19,7 @@ try:
 except (ImportError, OSError):
     vlc = None
 
+import layers
 from error_handler import log_warning
 
 from constants import (
@@ -69,6 +70,11 @@ class MediaWidget(QWidget):
         self._vlc_media = None
         self.content_scale = 1.0
         self._video_output_widget = None
+        # Real size of the part; the preview is smaller.
+        self.output_size = None
+        self.current_layers = {}
+        self.layers_view = None  # created by the first use of layers
+        self.compositor = None
 
         self._setup_vlc_backend()
         self._build_ui()
@@ -241,14 +247,79 @@ class MediaWidget(QWidget):
         self.notify_status_changed()
         return True
 
+    def load_layers(self, descriptor):
+        """Up to two videos and a text, mixed. See layers.py."""
+        descriptor = dict(descriptor or {})
+        videos = layers.normalize_layers(descriptor.get("videos"))
+        found = [video for video in videos if os.path.isfile(video["path"])]
+        problem = ""
+        if len(found) < len(videos) or not videos:
+            lost = ", ".join(os.path.basename(v["path"]) for v in videos if v not in found)
+            problem = f"Vídeo das camadas não encontrado: {lost or 'nenhum escolhido'}"
+        elif not layers.available():
+            problem = "As camadas precisam do VLC 64-bit instalado."
+        if problem:
+            self.clear_media()
+            self.mediaError.emit(problem)
+            return False
+
+        descriptor["videos"] = videos
+        if not descriptor.get("uid"):
+            descriptor["uid"] = layers.new_layers_descriptor([])["uid"]
+        text = descriptor.get("text") or {}
+        html = ""
+        if text.get("body") or text.get("title"):
+            html = self.text_html(
+                text.get("title", ""), text.get("body", ""), text.get("footer", ""), text.get("options")
+            )
+        size = self.output_size or (self.panel_width, self.panel_height)
+        # Before letting the old one go: it may be the same, and must not restart.
+        compositor = layers.Compositor.acquire(descriptor, html, QSize(*size), self.loop_enabled)
+        self.stop_all_video()
+        self.compositor = compositor
+        compositor.failed.connect(self.mediaError)
+        if self.layers_view is None:
+            self.layers_view = layers.LayersView(self)
+            self.stacked.addWidget(self.layers_view)
+        self.layers_view.set_compositor(compositor)
+        self.current_layers = {key: descriptor.get(key) for key in ("uid", "videos", "text")}
+        self.current_path = ""
+        self.current_type = "layers"
+        self.current_backend = ""
+        self.blackout_enabled = False
+        self.stacked.setCurrentWidget(self.layers_view)
+        self.notify_status_changed()
+        return True
+
+    def release_layers(self):
+        if self.compositor is None:
+            return
+        self.layers_view.set_compositor(None)
+        self.compositor.failed.disconnect(self.mediaError)
+        self.compositor.release()
+        self.compositor = None
+
     def refresh_text_label(self):
-        title = self.apply_text_case(self.current_text_title, include_reference=True)
-        body = self.apply_text_case(self.current_text_body)
-        footer = self.apply_text_case(self.current_text_footer, include_reference=True)
-        title_html = self._html_escape(title)
-        body_html = self._html_escape(body).replace("\n", "<br>")
-        footer_html = self._html_escape(footer)
-        options = dict(self.current_text_options or {})
+        padding = max(1, round(36 * self.content_scale))
+        self.text_label.setStyleSheet(
+            f"background-color: rgba(0, 0, 0, 90); color: #ffffff; padding: {padding}px;"
+        )
+        self.text_label.setText(
+            self.text_html(
+                self.current_text_title,
+                self.current_text_body,
+                self.current_text_footer,
+                self.current_text_options,
+                self.content_scale,
+            )
+        )
+
+    def text_html(self, title, body, footer, options, scale=1.0):
+        options = dict(options or {})
+        mode = options.get("text_case", "normal")
+        title_html = self._html_escape(self.apply_text_case(title, mode))
+        body_html = self._html_escape(self.apply_text_case(body, mode)).replace("\n", "<br>")
+        footer_html = self._html_escape(self.apply_text_case(footer, mode))
         try:
             font_size = int(options.get("font_size", 42) or 42)
         except (TypeError, ValueError):
@@ -260,11 +331,8 @@ class MediaWidget(QWidget):
         box_enabled = bool(options.get("text_box_enabled", False))
         box_color = options.get("text_box_color", "#000000")
         def px(size):
-            return max(1, round(size * self.content_scale))
+            return max(1, round(size * scale))
 
-        self.text_label.setStyleSheet(
-            f"background-color: rgba(0, 0, 0, 90); color: #ffffff; padding: {px(36)}px;"
-        )
         body_style = (
             f"font-size:{px(font_size)}px;line-height:1.22;color:{text_color};"
             f"text-align:{alignment};font-weight:700;"
@@ -280,11 +348,10 @@ class MediaWidget(QWidget):
         html += f"<div style='{body_style}'>{body_html}</div>"
         if footer_html:
             html += f"<div style='font-size:{px(22)}px;margin-top:{px(26)}px;color:#dddddd;'>{footer_html}</div>"
-        html += "</div>"
-        self.text_label.setText(html)
+        return html + "</div>"
 
-    def apply_text_case(self, text, include_reference=False):
-        mode = self.current_text_options.get("text_case", "normal")
+    @staticmethod
+    def apply_text_case(text, mode):
         value = str(text or "")
         if mode == "upper":
             return value.upper()
@@ -382,6 +449,7 @@ class MediaWidget(QWidget):
             except RuntimeError:
                 pass
 
+        self.release_layers()
         try:
             self.media_player.stop()
         except (AttributeError, RuntimeError):
@@ -552,6 +620,8 @@ class MediaWidget(QWidget):
                 descriptor.get("kind", "text"),
                 descriptor.get("options", {}),
             )
+        if media_type == "layers":
+            return self.load_layers(descriptor)
         self.clear_media()
         return True
 
@@ -573,6 +643,8 @@ class MediaWidget(QWidget):
                 "footer": self.current_text_footer,
                 "options": self.current_text_options,
             }
+        if self.current_type == "layers":
+            return {"type": "layers", **self.current_layers}
         return {"type": "empty"}
 
 
@@ -639,6 +711,8 @@ class MediaWidget(QWidget):
     def play(self):
         # Blackout hides the visual output, but it must not stop playback.
         # This keeps the live projection synchronized with the operator preview.
+        if self.compositor is not None:
+            self.compositor.set_playing(True)
         if self.current_type != "video":
             return
         if self.current_backend == "vlc" and self.vlc_player:
@@ -650,6 +724,8 @@ class MediaWidget(QWidget):
         self.set_muted(self._muted, force=True)
 
     def pause(self):
+        if self.compositor is not None:
+            self.compositor.set_playing(False)
         if self.current_type != "video":
             return
         if self.current_backend == "vlc" and self.vlc_player:
@@ -674,6 +750,7 @@ class MediaWidget(QWidget):
         if self.vlc_player:
             self.vlc_player.stop()
         self.stop_text_background_video()
+        self.release_layers()
 
     def seek_relative(self, delta_ms):
         if self.current_type != "video":
@@ -735,6 +812,13 @@ class MediaWidget(QWidget):
         elif self.current_type == "text":
             self.apply_text_background()
             self.refresh_text_label()
+        elif self.current_type == "layers":
+            size = self.output_size or (self.panel_width, self.panel_height)
+            if self.compositor.size != QSize(*size):
+                blackout = self.blackout_enabled
+                self.load_layers(self.current_layers)
+                if blackout:
+                    self.set_blackout(True)
         self.update_overlay_geometry()
 
     def set_blackout(self, enabled):
@@ -753,12 +837,16 @@ class MediaWidget(QWidget):
             )
         elif self.current_type == "text":
             self.stacked.setCurrentWidget(self.text_page)
+        elif self.current_type == "layers":
+            self.stacked.setCurrentWidget(self.layers_view)
         else:
             self.show_image_page()
         self.update_overlay_text()
 
     def set_loop_enabled(self, enabled):
         self.loop_enabled = enabled
+        if self.compositor is not None:
+            self.compositor.loop = enabled
 
     def set_muted(self, muted, force=False):
         """Silence or enable the audio of this panel only.
@@ -849,6 +937,9 @@ class MediaWidget(QWidget):
             ):
                 self._restart_vlc_player(self.bg_vlc_player)
             return
+        if self.current_type == "layers":
+            self.notify_status_changed()
+            return
         if self.current_type != "video":
             return
         if self.current_backend == "vlc" and self.vlc_player:
@@ -876,6 +967,8 @@ class MediaWidget(QWidget):
     def is_playing(self):
         # Blackout only hides the image. Reporting it as "stopped" made the
         # projection sync replay and seek the hidden video at every tick.
+        if self.compositor is not None:
+            return self.compositor.playing
         if self.current_type != "video":
             return False
         if self.current_backend == "vlc" and self.vlc_player:
@@ -883,6 +976,8 @@ class MediaWidget(QWidget):
         return self.media_player.state() == QMediaPlayer.PlayingState
 
     def is_paused(self):
+        if self.compositor is not None:
+            return not self.compositor.playing
         if self.current_type != "video":
             return False
         if self.current_backend == "vlc" and self.vlc_player and vlc:
@@ -913,7 +1008,7 @@ class MediaWidget(QWidget):
     def media_state_text(self):
         if self.blackout_enabled:
             return "blackout"
-        if self.current_type == "video":
+        if self.current_type in {"video", "layers"}:
             if self.is_playing():
                 return "tocando"
             if self.is_paused():
@@ -930,6 +1025,8 @@ class MediaWidget(QWidget):
             return os.path.basename(self.current_path)
         if self.current_type == "text":
             return self.current_text_title or "Texto"
+        if self.current_type == "layers":
+            return layers.label(self.current_layers)
         return "Sem mídia"
 
     def overlay_text(self):

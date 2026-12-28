@@ -70,6 +70,8 @@ from constants import (
 )
 from bible_library import BibleLibraryMixin
 from data_storage import DataStorageMixin
+from layers import Compositor, label as layers_label, new_layers_descriptor
+from layers_dialog import LayersDialog
 from media_widget import MediaWidget
 from preview_dialog import PreviewDialog
 from projection_settings_dialog import ProjectionSettingsDialog
@@ -1579,6 +1581,7 @@ class MainWindow(
     def resize_preview(self, widget, width, height):
         preview_width, preview_height = self.preview_size_for_output(width, height)
         scale = min(preview_width / max(1, width), preview_height / max(1, height))
+        widget.output_size = (int(width), int(height))
         widget.set_panel_size(preview_width, preview_height, scale)
 
     def remove_last_panel(self):
@@ -1635,6 +1638,7 @@ class MainWindow(
         playlist_btn = named_button("🗂", "Lista")
         prev_btn = named_button("⏮", "Anterior")
         next_btn = named_button("⏭", "Próximo")
+        layers_btn = named_button("🗐", "Camadas")
         clear_btn = named_button("🗑", "Limpar")
         blackout_btn = named_button("⚫", "Blackout")
         for button, tooltip in (
@@ -1642,6 +1646,7 @@ class MainWindow(
             (playlist_btn, "Carregar lista de mídias nesta parte"),
             (prev_btn, "Item anterior da lista"),
             (next_btn, "Próximo item da lista"),
+            (layers_btn, "Dois vídeos ao mesmo tempo, com texto por cima"),
             (clear_btn, "Limpar a prévia desta parte (o telão não muda)"),
             (blackout_btn, "Escurecer ou mostrar esta parte no telão"),
         ):
@@ -1650,9 +1655,10 @@ class MainWindow(
         playlist_btn.clicked.connect(partial(self.add_playlist_items, index))
         prev_btn.clicked.connect(partial(self.previous_playlist_item, index))
         next_btn.clicked.connect(partial(self.next_playlist_item, index))
+        layers_btn.clicked.connect(partial(self.open_layers, index))
         clear_btn.clicked.connect(partial(self.clear_panel, index))
         blackout_btn.clicked.connect(partial(self.toggle_panel_blackout, index))
-        for button in (load_btn, playlist_btn, prev_btn, next_btn, clear_btn, blackout_btn):
+        for button in (load_btn, playlist_btn, prev_btn, next_btn, layers_btn, clear_btn, blackout_btn):
             media_row.addWidget(button)
         layout.addLayout(media_row)
         self.part_blackout_buttons.append(blackout_btn)
@@ -1752,6 +1758,30 @@ class MainWindow(
     def load_text_to_panel(self, panel_index, title, body, footer="", kind="text"):
         self.prepare_preview_change(panel_index)
         self.media_widgets[panel_index].load_text(title, body, footer, kind)
+        self.refresh_panel_status(panel_index)
+        self.update_global_status()
+        self.request_save_session()
+
+    def open_layers(self, panel_index, _checked=False):
+        """Edit the layers of a part, starting from what its preview shows."""
+        current = self.media_widgets[panel_index].media_descriptor()
+        videos, text = current.get("videos"), current.get("text")
+        if current["type"] == "video":
+            videos = [{"path": current["path"], "opacity": 1.0}]
+        elif current["type"] == "text":
+            text = current
+        dialog = LayersDialog(videos, text, self)
+        if dialog.exec_() == LayersDialog.Accepted:
+            self.load_layers_to_panel(panel_index, new_layers_descriptor(dialog.videos(), dialog.text()))
+
+    def load_layers_to_panel(self, panel_index, descriptor):
+        self.prepare_preview_change(panel_index)
+        if self.media_widgets[panel_index].load_layers(descriptor):
+            self.playlists[panel_index] = []
+            self.playlist_positions[panel_index] = 0
+            for video in descriptor["videos"]:
+                self.register_media_reference(video["path"])
+            self.refresh_media_list()
         self.refresh_panel_status(panel_index)
         self.update_global_status()
         self.request_save_session()
@@ -2587,7 +2617,9 @@ class MainWindow(
         for index, descriptor in enumerate(self.live_descriptors):
             target = self.projection_window.media_widgets[index]
             target.load_from_descriptor(descriptor)
-            if target.current_type == "video" and not self.is_projection_active():
+            # Layers may be the same composition that the preview is playing.
+            shared = target.compositor is not None and target.compositor.users > 1
+            if target.current_type in {"video", "layers"} and not shared and not self.is_projection_active():
                 target.pause()
         self.service_items = self.service_items_from_storage(data.get("service_items", []))
         self.refresh_service_list()
@@ -2625,8 +2657,9 @@ class MainWindow(
         duration = widget.duration_ms()
         position = widget.position_ms()
         for key in ("play", "pause", "stop", "rewind", "forward"):
-            controls[key].setVisible(is_video)
-            controls[key].setEnabled(is_video)
+            usable = is_video or (key in {"play", "pause"} and widget.current_type == "layers")
+            controls[key].setVisible(usable)
+            controls[key].setEnabled(usable)
         slider = controls["slider"]
         slider.setVisible(is_video)
         slider.setEnabled(is_video and duration > 0)
@@ -2679,6 +2712,8 @@ class MainWindow(
             return os.path.basename(descriptor.get("path", "")) or descriptor.get("type")
         if descriptor.get("type") == "text":
             return descriptor.get("title", "Texto")
+        if descriptor.get("type") == "layers":
+            return layers_label(descriptor)
         return "Vazio"
 
     def panel_status_text(self, media_widget):
@@ -2814,4 +2849,5 @@ class MainWindow(
             widget.cleanup()
         for widget in self.projection_window.media_widgets:
             widget.cleanup()
+        Compositor.shutdown()
         super().closeEvent(event)

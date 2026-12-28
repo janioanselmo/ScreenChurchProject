@@ -99,7 +99,9 @@ main_window.py                 janela principal e fluxo geral
 bible_dialogs.py / library     Bíblia (janelas + biblioteca/busca)
 song_dialogs.py / library      Músicas (editor + biblioteca/projeção)
 data_storage.py                ScreenChurchData, SQLite, backups
-media_widget.py                painel de imagem/vídeo/texto
+media_widget.py                painel de imagem/vídeo/texto/camadas
+layers.py                      camadas: mistura dos vídeos e do texto
+layers_dialog.py               escolha das camadas de uma parte
 projection_window.py           janela real de projeção
 projection_settings_dialog.py  configuração de partes/layouts
 preview_dialog.py              pré-visualização simples
@@ -157,6 +159,7 @@ Regras importantes:
 - **Blackout por parte** oculta sem pausar/reiniciar vídeo e continua ligado ao trocar conteúdo, mudar item da lista ou usar as setas. Sai pelo próprio botão, por **▶ Projetar** ou por duplo clique em slide/versículo.
 - **Intervalo de versículos** (`João 3:16-18` ou seleção com Shift/Ctrl) vai inteiro ao telão; a seta para frente segue do último versículo.
 - **Projetor desligado**: o telão fecha, o layout é mantido e volta a valer quando o projetor reaparecer. O programa não projeta no monitor do operador por engano.
+- **🗐 Camadas**: dois vídeos ao mesmo tempo na mesma parte, com texto por cima. Escolhe-se a ordem e a opacidade de cada vídeo. A mistura é feita uma só vez, no tamanho real, e a mesma imagem aparece na prévia e no telão. Precisa do VLC; os vídeos tocam sem som. Mudar as camadas prepara uma nova prévia: o telão só muda ao enviar. Partes sem camadas funcionam como antes.
 - **Remover da biblioteca** (mídia ou música) nunca apaga o arquivo do disco. Arquivos dentro de `ScreenChurchData/` voltam à lista ao reabrir o programa ou em **Arquivo → Atualizar biblioteca**; para não voltarem, tire-os da pasta.
 - **Backup** não inclui a pasta `backups/` e pode ser cancelado.
 - **Duplo clique em slide/versículo** projeta diretamente e ativa navegação por setas no que está ao vivo.
@@ -321,6 +324,7 @@ Important rules:
 - **Per-part Blackout** hides without pausing/restarting video and stays on when content, playlist item or slide (arrow keys) changes. It is removed by its own button, by **▶ Project** or by double-clicking a slide/verse.
 - **Verse ranges** (`João 3:16-18` or Shift/Ctrl selection) are projected whole; the forward arrow continues after the last verse.
 - **Projector unplugged**: the output closes, the layout is kept and applies again when the projector is back. The program never projects over the operator's monitor by mistake.
+- **🗐 Camadas** (layers): two videos at the same time in one part, with text over them. The order and the opacity of each video can be chosen. They are mixed only once, at the real size, and the same picture is shown in the preview and on the output. It needs VLC; the videos play without sound. Changing the layers prepares a new preview: the output only changes when it is sent. Parts without layers work as before.
 - **Removing from the library** (media or song) never deletes the file from the disk. Files inside `ScreenChurchData/` come back to the list when the program is reopened or on **File → Refresh library**; move them out of the folder to keep them off the list.
 - **Backup** leaves out the `backups/` folder and can be cancelled.
 - **Double-clicking a slide/verse** auto-projects and enables arrow-key navigation on live content.

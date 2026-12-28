@@ -13,6 +13,7 @@ from constants import (
     LAYOUT_PRESETS_FILENAME,
     VIDEO_EXTENSIONS,
 )
+from layers import normalize_layers
 
 
 class DataStorageMixin:
@@ -441,6 +442,11 @@ class DataStorageMixin:
         descriptor = dict(descriptor)
         if descriptor.get("path"):
             descriptor["path"] = self.absolute_from_data_root(descriptor.get("path"))
+        if descriptor.get("type") == "layers":
+            descriptor["videos"] = [
+                dict(video, path=self.absolute_from_data_root(video["path"]))
+                for video in normalize_layers(descriptor.get("videos"))
+            ]
         options = dict(descriptor.get("options", {}) or {})
         if options.get("background_path"):
             options["background_path"] = self.absolute_from_data_root(options.get("background_path"))
@@ -453,6 +459,11 @@ class DataStorageMixin:
         descriptor = dict(descriptor)
         if descriptor.get("path"):
             descriptor["path"] = self.relative_to_data_root(descriptor.get("path"))
+        if descriptor.get("type") == "layers":
+            descriptor["videos"] = [
+                dict(video, path=self.relative_to_data_root(video["path"]))
+                for video in normalize_layers(descriptor.get("videos"))
+            ]
         options = dict(descriptor.get("options", {}) or {})
         if options.get("background_path"):
             options["background_path"] = self.relative_to_data_root(options.get("background_path"))

@@ -1,0 +1,366 @@
+"""Layers of one part: up to two videos and a text, composed only once.
+
+VLC normally draws straight on a window, and such a picture cannot be mixed
+with anything. Here VLC decodes each video into memory, a thread composes the
+frame at the real output size, and every view (operator preview and output)
+shows that same frame. Parts without layers never load this path.
+"""
+
+from __future__ import annotations
+
+import ctypes
+import os
+import threading
+import time
+import uuid
+
+from PyQt5 import sip
+from PyQt5.QtCore import QObject, QPoint, QRect, QSize, Qt, pyqtSignal
+from PyQt5.QtGui import QColor, QFont, QImage, QPainter, QTextDocument
+from PyQt5.QtWidgets import QWidget
+
+try:
+    import vlc
+except (ImportError, OSError):
+    vlc = None
+
+from error_handler import log_warning
+
+FRAME_RATE = 30
+POLL_SECONDS = 0.003
+MAX_VIDEO_LAYERS = 2
+TEXT_PADDING = 36
+ROTATED = 4  # libvlc_video_orient_t: from here on, a phone video on its side
+TEXT_VEIL = QColor(0, 0, 0, 90)
+
+
+def available():
+    return vlc is not None
+
+
+def normalize_layers(videos):
+    """Clean list of video layers, from the bottom to the top."""
+    layers = []
+    for video in videos or []:
+        if not isinstance(video, dict) or not video.get("path"):
+            continue
+        try:
+            opacity = float(video.get("opacity", 1.0))
+        except (TypeError, ValueError):
+            opacity = 1.0
+        layers.append({"path": str(video["path"]), "opacity": min(1.0, max(0.0, opacity))})
+    return layers[:MAX_VIDEO_LAYERS]
+
+
+def new_layers_descriptor(videos, text=None):
+    """``uid`` identifies this composition: whoever shows the same one shares it."""
+    return {
+        "type": "layers",
+        "uid": uuid.uuid4().hex,
+        "videos": normalize_layers(videos),
+        "text": dict(text or {}),
+    }
+
+
+def label(descriptor):
+    names = [os.path.basename(video["path"]) for video in normalize_layers(descriptor.get("videos"))]
+    return "Camadas: " + " + ".join(names)
+
+
+class VideoLayer:
+    """One video that VLC decodes into memory, without sound."""
+
+    SLOTS = 3  # one being written, the latest one and the one being read
+
+    def __init__(self, instance, path, opacity, area):
+        self.path = path
+        self.opacity = opacity
+        self.position = QPoint(0, 0)
+        self.frames = 0
+        self._lock = threading.Lock()
+        self._latest = self._reading = -1
+        self._images = []
+        self._buffers = []
+        self.player = instance.media_player_new()
+        media = instance.media_new_path(path)
+        media.add_option(":no-audio")
+        self._prepare(self._fitted_size(media, area), area)
+        self.player.set_media(media)
+        media.release()
+
+    @staticmethod
+    def _fitted_size(media, area):
+        """Largest size inside ``area`` that keeps the proportions of the video."""
+        size = QSize(area)
+        media.parse()
+        for track in media.tracks_get() or []:
+            if track.type != vlc.TrackType.video:
+                continue
+            # libVLC keeps audio/video/subtitle in one union, but python-vlc
+            # declares three pointers: only the first one is at the right place.
+            video = ctypes.cast(track.audio, ctypes.POINTER(vlc.VideoTrack)).contents
+            width, height = video.width, video.height
+            if video.sar_num and video.sar_den:
+                width = width * video.sar_num / video.sar_den
+            if video.orientation.value >= ROTATED:
+                width, height = height, width
+            if width and height:
+                size = QSize(round(width), round(height)).scaled(area, Qt.KeepAspectRatio)
+            break
+        return QSize(max(2, size.width() & ~1), max(2, size.height() & ~1))
+
+    def _prepare(self, size, area):
+        width, height = size.width(), size.height()
+        pitch = (width * 4 + 63) & ~63
+        for _ in range(self.SLOTS):
+            memory = (ctypes.c_char * (pitch * height + 64))()
+            address = (ctypes.addressof(memory) + 63) & ~63
+            self._buffers.append((memory, address))
+            pixels = sip.voidptr(address, pitch * height)
+            self._images.append(QImage(pixels, width, height, pitch, QImage.Format_RGB32))
+        self.position = QPoint((area.width() - width) // 2, (area.height() - height) // 2)
+        self.covers = size == area
+        callbacks = vlc.CallbackDecorators
+        # Kept as attributes: VLC only stores the addresses.
+        self._callbacks = (
+            callbacks.VideoLockCb(self._next_slot),
+            callbacks.VideoUnlockCb(lambda *_: None),
+            callbacks.VideoDisplayCb(self._publish),
+        )
+        self.player.video_set_callbacks(*self._callbacks, None)
+        self.player.video_set_format("RV32", width, height, pitch)
+
+    # Called by VLC threads.
+    def _next_slot(self, _opaque, planes):
+        with self._lock:
+            slot = next(i for i in range(self.SLOTS) if i not in (self._latest, self._reading))
+        planes[0] = self._buffers[slot][1]
+        return slot
+
+    def _publish(self, _opaque, slot):
+        with self._lock:
+            self._latest = int(slot or 0)
+            self.frames += 1
+
+    def draw(self, painter):
+        with self._lock:
+            slot = self._reading = self._latest
+        if slot >= 0:
+            painter.setOpacity(self.opacity)
+            painter.drawImage(self.position, self._images[slot])
+        with self._lock:
+            self._reading = -1
+
+    def restart(self):
+        """The last frame stays on screen meanwhile, so there is no flash."""
+        self.player.stop()
+        self.player.play()
+
+    def close(self):
+        self.player.stop()  # no callback runs after this
+        self.player.release()
+
+
+class Compositor(QObject):
+    """Decodes and mixes the layers of one part in its own thread."""
+
+    frameReady = pyqtSignal()
+    failed = pyqtSignal(str)
+    _shared = {}
+    _closing = []
+
+    @classmethod
+    def acquire(cls, descriptor, html, size, loop=True):
+        """The composition of ``descriptor`` at ``size``, shared between views."""
+        key = (descriptor.get("uid"), size.width(), size.height())
+        compositor = cls._shared.get(key)
+        if compositor is None:
+            compositor = cls(descriptor["videos"], html, size, loop)
+            compositor._key = key
+            cls._shared[key] = compositor
+            compositor._thread.start()
+        compositor._users += 1
+        return compositor
+
+    def __init__(self, videos, html, size, loop):
+        super().__init__()
+        self._key = None
+        self._users = 0
+        self.size = QSize(size)
+        self.loop = loop
+        self.image = None  # latest composed frame; replaced, never written again while shown
+        self.composed = 0
+        self.playing = True
+        self._videos = videos
+        self._html = html
+        self._layers = []
+        self._stop = threading.Event()
+        self._waiting = False  # a frame was announced and no view took it yet
+        self._thread = threading.Thread(target=self._run, name="camadas", daemon=True)
+
+    @property
+    def users(self):
+        return self._users
+
+    def release(self):
+        self._users -= 1
+        if self._users > 0:
+            return
+        self._shared.pop(self._key, None)
+        self._stop.set()
+        # VLC may take a moment to stop: the operator does not wait for it. The
+        # reference keeps this QObject alive until its thread ends.
+        Compositor._closing = [c for c in self._closing if c._thread.is_alive()] + [self]
+
+    @classmethod
+    def shutdown(cls):
+        """Before the program ends: wait for VLC to release everything."""
+        for compositor in cls._closing:
+            compositor._thread.join(10)
+        cls._closing = []
+
+    def taken(self):
+        """A visible view received the frame; hidden parts stop composing."""
+        self._waiting = False
+
+    def set_playing(self, playing):
+        self.playing = bool(playing)
+
+    # --- composition thread -------------------------------------------------
+    def _run(self):
+        instance = None
+        try:
+            instance = vlc.Instance("--quiet", "--no-video-title-show", "--no-audio")
+            for video in self._videos:
+                if self._stop.is_set():
+                    break
+                self._layers.append(VideoLayer(instance, video["path"], video["opacity"], self.size))
+            for layer in self._layers:
+                layer.player.play()
+            self._loop()
+        except Exception as error:
+            log_warning(f"Falha nas camadas: {error!r}")
+            self.failed.emit(f"Não foi possível tocar as camadas: {error}")
+        finally:
+            for layer in self._layers:
+                layer.close()
+            if instance is not None:
+                instance.release()
+
+    def _loop(self):
+        overlay = self._render_text()
+        frames = [QImage(self.size, QImage.Format_RGB32) for _ in range(3)]
+        seen = None
+        playing = True
+        period = 1.0 / FRAME_RATE
+        due = checked = time.perf_counter()
+        while not self._stop.is_set():
+            now = time.perf_counter()
+            if now < due:
+                time.sleep(due - now)
+            if playing != self.playing:
+                playing = self.playing
+                for layer in self._layers:
+                    if playing and layer.player.get_state() == vlc.State.Ended:
+                        layer.restart()
+                    else:
+                        layer.player.set_pause(0 if playing else 1)
+            if now - checked > 0.1:
+                checked = now
+                self._watch_players(playing)
+            current = [layer.frames for layer in self._layers]
+            # Paused, VLC keeps repeating the same picture.
+            paused = not playing and self.composed
+            if paused or self._waiting or current == seen:
+                time.sleep(POLL_SECONDS)
+                continue
+            seen = current
+            # A late frame does not delay the next ones, unless it is very late.
+            due = max(due + period, now - period)
+            image = frames[self.composed % len(frames)]
+            self._compose(image, overlay)
+            self.image = image
+            self.composed += 1
+            self._waiting = True
+            self.frameReady.emit()
+
+    def _watch_players(self, playing):
+        states = [layer.player.get_state() for layer in self._layers]
+        for layer, state in zip(self._layers, states):
+            if state == vlc.State.Error:
+                raise RuntimeError(os.path.basename(layer.path))
+            if state == vlc.State.Ended and self.loop and playing:
+                layer.restart()
+        if not self.loop and all(state == vlc.State.Ended for state in states):
+            self.playing = False
+
+    def _compose(self, image, overlay):
+        painter = QPainter(image)
+        bottom = self._layers[0] if self._layers else None
+        if bottom is None or not bottom.covers or bottom.opacity < 1 or not bottom.frames:
+            painter.fillRect(image.rect(), Qt.black)
+        for layer in self._layers:
+            layer.draw(painter)
+        if overlay is not None:
+            painter.setOpacity(1.0)
+            painter.drawImage(0, 0, overlay)
+        painter.end()
+
+    def _render_text(self):
+        """Text and its veil, painted once; it is only blended at each frame."""
+        if not self._html:
+            return None
+        image = QImage(self.size, QImage.Format_ARGB32_Premultiplied)
+        image.fill(TEXT_VEIL)
+        document = QTextDocument()
+        document.setDocumentMargin(0)
+        document.setDefaultFont(QFont("Arial", 28))
+        document.setTextWidth(max(1, self.size.width() - 2 * TEXT_PADDING))
+        document.setHtml(self._html)
+        painter = QPainter(image)
+        painter.translate(TEXT_PADDING, max(0.0, (self.size.height() - document.size().height()) / 2))
+        document.drawContents(painter)
+        painter.end()
+        return image
+
+
+class LayersView(QWidget):
+    """Shows the composed frame; the preview only draws it smaller."""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setAttribute(Qt.WA_OpaquePaintEvent, True)
+        self.compositor = None
+        self.painted = 0
+
+    def set_compositor(self, compositor):
+        if self.compositor is not None:
+            self.compositor.frameReady.disconnect(self._show_frame)
+        self.compositor = compositor
+        if compositor is not None:
+            compositor.frameReady.connect(self._show_frame)
+            compositor.taken()
+        self.update()
+
+    def _show_frame(self):
+        if self.isVisible() and self.compositor is not None:
+            self.compositor.taken()
+            self.update()
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        if self.compositor is not None:
+            self.compositor.taken()
+
+    def paintEvent(self, _event):
+        painter = QPainter(self)
+        image = self.compositor.image if self.compositor is not None else None
+        if image is None:
+            painter.fillRect(self.rect(), Qt.black)
+        elif image.size() == self.size():
+            painter.drawImage(0, 0, image)
+        else:
+            painter.setRenderHint(QPainter.SmoothPixmapTransform, True)
+            painter.drawImage(QRect(QPoint(0, 0), self.size()), image)
+        painter.end()
+        self.painted += 1

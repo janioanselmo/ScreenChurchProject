@@ -7,6 +7,18 @@ Formato: [Keep a Changelog](https://keepachangelog.com/), milestones v40 → v57
 
 ---
 
+## [1.2.0] — Não lançado / Unreleased — Camadas, primeira etapa / Layers, first stage
+
+### 🇧🇷 PT-BR
+- **Camadas**: dois vídeos ao mesmo tempo em cada parte, com ordem, opacidade e texto por cima (botão **🗐 Camadas**). Prévia e telão mostram a mesma imagem, composta uma só vez, a até 30 quadros por segundo.
+- Ainda não há: som nas camadas, imagem ou logotipo como camada, outros modos de mistura, setas de letra ou Bíblia sobre as camadas.
+
+### 🇺🇸 English
+- **Layers**: two videos at the same time in each part, with order, opacity and text over them (**🗐 Camadas** button). Preview and output show the same picture, composed only once, at up to 30 frames per second.
+- Not yet: sound in layers, picture or logo as a layer, other blend modes, lyrics or Bible arrow keys over the layers.
+
+---
+
 ## [1.1.1] — 2026-12-28 — Primeira versão pública / First public release
 
 ### 🇧🇷 PT-BR
