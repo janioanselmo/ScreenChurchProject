@@ -209,7 +209,10 @@ Confirme que o VLC 64-bit está instalado. Em alguns drivers Windows + DirectX, 
 
 ### Licença
 
-Distribuído sob **MIT**. Veja [`LICENSE`](./LICENSE).
+- **Código próprio** (este repositório): **MIT**, em [`LICENSE`](./LICENSE).
+- **Programa distribuído** (executável e instalador): **GNU GPLv3**, porque leva o PyQt5, que é GPLv3. Pode ser usado, copiado, alterado e redistribuído nos termos dela, sem garantia.
+- Textos das licenças e lista do que vai no programa: [`licenses/`](./licenses/README.txt); no programa instalado, na pasta `licenses`.
+- O VLC não acompanha o programa. Vídeos, músicas e traduções da Bíblia também não.
 
 ---
 
@@ -370,4 +373,7 @@ Make sure VLC 64-bit is installed. With some Windows + DirectX drivers, the firs
 
 ### License
 
-Distributed under **MIT**. See [`LICENSE`](./LICENSE).
+- **Own code** (this repository): **MIT**, in [`LICENSE`](./LICENSE).
+- **Distributed program** (executable and installer): **GNU GPLv3**, because it carries PyQt5, which is GPLv3. It may be used, copied, changed and redistributed under those terms, with no warranty.
+- License texts and the list of what the program carries: [`licenses/`](./licenses/README.txt); in the installed program, the `licenses` folder.
+- VLC is not bundled. Neither are videos, songs or Bible translations.

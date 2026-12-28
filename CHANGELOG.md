@@ -10,13 +10,15 @@ Formato: [Keep a Changelog](https://keepachangelog.com/), milestones v40 → v57
 ## [1.1.1] — 2026-12-28 — Primeira versão pública / First public release
 
 ### 🇧🇷 PT-BR
-- **Instalador menor**: só os módulos do Qt que o programa usa.
+- **Licença**: o programa distribuído é GPLv3 e o código próprio continua MIT; os textos vão na pasta `licenses` e no instalador.
+- **Instalador menor**: só os módulos do Qt que o programa usa; saíram as cópias antigas do OpenSSL 1.x.
 - **Versão única**: executável, instalador e **Ajuda → Sobre** leem o arquivo `VERSION`.
 - **Perfil separado**: com `SCREENCHURCH_DATA_DIR`, as configurações e o `crash.log` ficam na mesma pasta dos dados.
 - **Biblioteca**: teste garante que remover um item nunca apaga o arquivo do disco.
 
 ### 🇺🇸 English
-- **Smaller installer**: only the Qt modules the program uses.
+- **License**: the distributed program is GPLv3 and the own code stays MIT; the texts are in the `licenses` folder and in the installer.
+- **Smaller installer**: only the Qt modules the program uses; the old OpenSSL 1.x copies are gone.
 - **Single version**: executable, installer and **Ajuda → Sobre** (about) read the `VERSION` file.
 - **Separate profile**: with `SCREENCHURCH_DATA_DIR`, settings and `crash.log` stay in the data folder.
 - **Library**: a test ensures that removing an item never deletes the file from the disk.

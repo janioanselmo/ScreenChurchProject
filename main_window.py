@@ -2794,6 +2794,8 @@ class MainWindow(
                 "Software de projeção para igrejas.\n\n"
                 "Desenvolvedor: Jânio Anselmo, Eng. Me\n"
                 f"{PROJECT_URL}\n\n"
+                "Programa distribuído sob a GNU GPL versão 3, sem garantia. "
+                "O código próprio é MIT. Veja a pasta licenses, junto do programa.\n\n"
                 "Python + PyQt5 + VLC."
             ),
         )
