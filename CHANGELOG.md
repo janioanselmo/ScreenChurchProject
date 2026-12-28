@@ -11,10 +11,12 @@ Formato: [Keep a Changelog](https://keepachangelog.com/), milestones v40 → v57
 
 ### 🇧🇷 PT-BR
 - **Camadas**: dois vídeos ao mesmo tempo em cada parte, com ordem, opacidade e texto por cima (botão **🗐 Camadas**). Prévia e telão mostram a mesma imagem, composta uma só vez, a até 30 quadros por segundo.
+- **Biblioteca**: mídia ou música removida continua fora da lista ao reabrir o programa. O arquivo nunca é apagado, e adicionar de novo o traz de volta sem criar outra cópia. Música renomeada não volta mais com o título antigo.
 - Ainda não há: som nas camadas, imagem ou logotipo como camada, outros modos de mistura, setas de letra ou Bíblia sobre as camadas.
 
 ### 🇺🇸 English
 - **Layers**: two videos at the same time in each part, with order, opacity and text over them (**🗐 Camadas** button). Preview and output show the same picture, composed only once, at up to 30 frames per second.
+- **Library**: a removed media or song stays out of the list after reopening the program. The file is never deleted, and adding it again brings it back without another copy. A renamed song no longer comes back with the old title.
 - Not yet: sound in layers, picture or logo as a layer, other blend modes, lyrics or Bible arrow keys over the layers.
 
 ---

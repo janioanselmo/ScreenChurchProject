@@ -127,6 +127,8 @@ class MainWindow(
         self.playlist_positions = []
         self.recent_media = []
         self.media_library = []
+        self._hidden_media = set()
+        self._hidden_songs = set()
         self.songs = []
         self.bible_versions = []
         self.service_items = []
@@ -2264,8 +2266,9 @@ class MainWindow(
             self.media_library.append(filepath)
 
     def clear_media_library(self):
-        if QMessageBox.question(self, "Limpar biblioteca", "Deseja limpar a biblioteca de mídias?", QMessageBox.Yes | QMessageBox.No) != QMessageBox.Yes:
+        if QMessageBox.question(self, "Limpar biblioteca", "Deseja limpar a biblioteca de mídias?\nOs arquivos não são apagados.", QMessageBox.Yes | QMessageBox.No) != QMessageBox.Yes:
             return
+        self.hide_media(self.media_library)
         self.media_library = []
         self._unavailable_media = []
         self.refresh_media_list()
@@ -2293,10 +2296,11 @@ class MainWindow(
         path = self.selected_media_path()
         if not path:
             return
+        self.hide_media([path])
         self.media_library = [item for item in self.media_library if item != path]
         self.refresh_media_list()
         self.save_local_libraries()
-        self.show_status_message("Mídia removida da biblioteca.", 3000)
+        self.show_status_message("Mídia removida da biblioteca. O arquivo não foi apagado.", 4000)
 
     def load_selected_media_to_selected_panel(self):
         path = self.selected_media_path()

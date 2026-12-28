@@ -1,3 +1,4 @@
+import filecmp
 import json
 import os
 import re
@@ -107,6 +108,11 @@ class DataStorageMixin:
                 "CREATE TABLE IF NOT EXISTS app_config ("
                 "key TEXT PRIMARY KEY, value TEXT NOT NULL)"
             )
+            # Items taken out of the library whose file is still in the data folder.
+            conn.execute(
+                "CREATE TABLE IF NOT EXISTS library_hidden ("
+                "kind TEXT NOT NULL, key TEXT NOT NULL, PRIMARY KEY (kind, key))"
+            )
             conn.commit()
 
     def relative_to_data_root(self, path):
@@ -184,10 +190,46 @@ class DataStorageMixin:
     def import_media_file(self, filepath):
         ext = os.path.splitext(filepath)[1].lower()
         if ext in IMAGE_EXTENSIONS:
-            return self.copy_into_data_folder(filepath, os.path.join("media", "images"))
-        if ext in VIDEO_EXTENSIONS:
-            return self.copy_into_data_folder(filepath, os.path.join("media", "videos"))
-        return filepath
+            folder = os.path.join("media", "images")
+        elif ext in VIDEO_EXTENSIONS:
+            folder = os.path.join("media", "videos")
+        else:
+            return filepath
+        return self.hidden_copy(filepath, folder) or self.copy_into_data_folder(filepath, folder)
+
+    def media_key(self, path):
+        return os.path.normcase(self.relative_to_data_root(path))
+
+    def hide_media(self, paths):
+        """The file stays on disk; the item only comes back if added again."""
+        self._hidden_media.update(self.media_key(path) for path in paths)
+
+    def hidden_copy(self, filepath, folder):
+        """Copy of ``filepath`` made before and taken out of the library."""
+        for key in self._hidden_media:
+            path = os.path.normcase(self.absolute_from_data_root(key))
+            if os.path.dirname(path) != os.path.normcase(self.data_path(folder)):
+                continue
+            try:
+                mine, other = os.stat(path), os.stat(filepath)
+                if mine.st_size != other.st_size:
+                    continue
+                # The copy keeps the date: a big file is not read to the end.
+                if abs(mine.st_mtime - other.st_mtime) < 2 and mine.st_size >= self.LARGE_FILE_BYTES:
+                    same = True
+                else:
+                    same = mine.st_size < self.LARGE_FILE_BYTES and filecmp.cmp(path, filepath, shallow=False)
+            except OSError:
+                continue
+            if same:
+                return os.path.join(self.data_path(folder), self.name_on_disk(path))
+        return ""
+
+    @staticmethod
+    def name_on_disk(path):
+        """File name with its real upper and lower case."""
+        folder, wanted = os.path.split(path)
+        return next((name for name in os.listdir(folder) if os.path.normcase(name) == wanted), wanted)
 
     def import_background_file(self, filepath, media_type):
         folder = os.path.join("media", "backgrounds", "videos" if media_type == "video" else "images")
@@ -279,6 +321,8 @@ class DataStorageMixin:
             for root, _dirs, files in os.walk(folder):
                 for name in files:
                     path = os.path.join(root, name)
+                    if self.media_key(path) in self._hidden_media:
+                        continue
                     if self.is_supported_file(path) and path not in known:
                         self.media_library.append(path)
                         known.add(path)
@@ -312,6 +356,8 @@ class DataStorageMixin:
             return
         existing_titles = {song.get("title") for song in self.songs}
         imported_songs = []
+        titles_in_files = set()
+        all_read = True
         ignored_dirs = {
             os.path.abspath(self.data_path("songs", "exports")),
         }
@@ -343,7 +389,8 @@ class DataStorageMixin:
                         if not normalized:
                             continue
                         title = normalized.get("title")
-                        if not title or title in existing_titles:
+                        titles_in_files.add(title)
+                        if not title or title in existing_titles or title in self._hidden_songs:
                             continue
                         normalized["source_path"] = path
                         imported_songs.append(normalized)
@@ -351,7 +398,11 @@ class DataStorageMixin:
                 except Exception as error:
                     # One bad file must not keep the main window from opening.
                     log_warning(f"Música ignorada em {path}: {error}")
+                    all_read = False
                     continue
+        if all_read:
+            # The file is gone: another one with this title is a new song.
+            self._hidden_songs &= titles_in_files
         if imported_songs:
             self.songs.extend(imported_songs)
             self.songs.sort(key=lambda item: item.get("title", "").lower())
@@ -387,6 +438,13 @@ class DataStorageMixin:
                     log_warning(f"Registro de música ilegível no banco ({title}): {error}")
                     self._unreadable_songs.append((title, data_json))
             bible_rows = list(conn.execute("SELECT name, path FROM bibles ORDER BY name"))
+            hidden = list(conn.execute("SELECT kind, key FROM library_hidden"))
+        self._hidden_songs = {key for kind, key in hidden if kind == "song"}
+        # The file is gone: another one with this name is a new item.
+        self._hidden_media = {
+            key for kind, key in hidden
+            if kind == "media" and os.path.exists(self.absolute_from_data_root(key))
+        }
 
         # Backward compatibility: migrate the old single JSON library if present.
         legacy_path = os.path.join(self.base_dir(), "screenchurch_library.json")
@@ -510,6 +568,9 @@ class DataStorageMixin:
 
     def save_local_libraries(self):
         self.init_database()
+        # Whatever is in the lists was added again.
+        self._hidden_media -= {self.media_key(path) for path in self.media_library}
+        self._hidden_songs -= {song.get("title") for song in self.songs}
         with sqlite3.connect(self.database_path()) as conn:
             conn.execute("DELETE FROM media_library")
             for path in self.media_library:
@@ -545,6 +606,11 @@ class DataStorageMixin:
             conn.executemany(
                 "INSERT OR IGNORE INTO bibles(name, path) VALUES (?, ?)",
                 getattr(self, "_unavailable_bibles", []),
+            )
+            conn.execute("DELETE FROM library_hidden")
+            conn.executemany(
+                "INSERT INTO library_hidden(kind, key) VALUES (?, ?)",
+                [("media", key) for key in self._hidden_media] + [("song", key) for key in self._hidden_songs],
             )
             conn.commit()
 

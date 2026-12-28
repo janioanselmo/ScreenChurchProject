@@ -61,6 +61,7 @@ class SongLibraryMixin:
         remove_titles = {song.get("title")}
         if previous_title:
             remove_titles.add(previous_title)
+            self._hidden_songs.add(previous_title)
         self.songs = [s for s in self.songs if s.get("title") not in remove_titles]
         self.songs.append(song)
         self.songs.sort(key=lambda item: item.get("title", "").lower())
@@ -229,6 +230,7 @@ class SongLibraryMixin:
         if QMessageBox.question(self, "Remover música", f"Remover '{title}'?") != QMessageBox.Yes:
             return
         self.songs = [s for s in self.songs if s.get("title") != title]
+        self._hidden_songs.add(title)
         self.save_local_libraries()
         self.refresh_song_list()
         self.new_song()
