@@ -19,7 +19,7 @@ from PyQt5.QtWidgets import (
 )
 
 from constants import VIDEO_EXTENSIONS
-from layers import MAX_VIDEO_LAYERS, normalize_layers
+from layers import MAX_VIDEO_LAYERS, clean_options, normalize_layers
 
 VIDEO_FILTER = "Vídeos (" + " ".join(f"*{ext}" for ext in sorted(VIDEO_EXTENSIONS)) + ")"
 DEFAULT_TOP_OPACITY = 0.5
@@ -40,7 +40,7 @@ class LayersDialog(QDialog):
         layout = QVBoxLayout(self)
         hint = QLabel(
             "Os vídeos tocam juntos, sem som e em repetição (conforme a opção Loop). "
-            "O texto fica por cima dos dois."
+            "O texto fica por cima dos dois. Letras e versículos enviados para esta parte também."
         )
         hint.setWordWrap(True)
         layout.addWidget(hint)
@@ -131,14 +131,13 @@ class LayersDialog(QDialog):
         body = self.text_edit.toPlainText().strip()
         if not body:
             return {}
-        # From a song or verse, only the looks: no background nor arrow navigation.
-        options = {
-            key: value
-            for key, value in (self._text.get("options") or {}).items()
-            if not key.startswith(("_", "background"))
-        }
+        options = clean_options(self._text.get("options"))
         options["font_size"] = self.font_size.value()
+        # The arrows go on from the slide or verse, unless it was typed over.
+        if body != str(self._text.get("body", "")).strip() or not options.get("_navigation"):
+            options.pop("_navigation", None)
         return {
+            "kind": self._text.get("kind", "text"),
             "title": self._text.get("title", ""),
             "body": body,
             "footer": self._text.get("footer", ""),

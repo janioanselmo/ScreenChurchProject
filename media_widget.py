@@ -251,6 +251,20 @@ class MediaWidget(QWidget):
         """Up to two videos and a text, mixed. See layers.py."""
         descriptor = dict(descriptor or {})
         videos = layers.normalize_layers(descriptor.get("videos"))
+        size = QSize(*(self.output_size or (self.panel_width, self.panel_height)))
+        text = descriptor.get("text") or {}
+        if (
+            self.current_type == "layers"
+            and self.compositor.key == layers.Compositor.key_of(descriptor, size)
+            and videos == self.current_layers["videos"]
+        ):
+            # Another slide over the same videos: they go on playing.
+            self.current_layers["text"] = text
+            self.layers_view.set_html(self.layers_html(text))
+            self.blackout_enabled = False
+            self.stacked.setCurrentWidget(self.layers_view)
+            self.notify_status_changed()
+            return True
         found = [video for video in videos if os.path.isfile(video["path"])]
         problem = ""
         if len(found) < len(videos) or not videos:
@@ -266,23 +280,16 @@ class MediaWidget(QWidget):
         descriptor["videos"] = videos
         if not descriptor.get("uid"):
             descriptor["uid"] = layers.new_layers_descriptor([])["uid"]
-        text = descriptor.get("text") or {}
-        html = ""
-        if text.get("body") or text.get("title"):
-            html = self.text_html(
-                text.get("title", ""), text.get("body", ""), text.get("footer", ""), text.get("options")
-            )
-        size = self.output_size or (self.panel_width, self.panel_height)
         # Before letting the old one go: it may be the same, and must not restart.
-        compositor = layers.Compositor.acquire(descriptor, html, QSize(*size), self.loop_enabled)
+        compositor = layers.Compositor.acquire(descriptor, size, self.loop_enabled)
         self.stop_all_video()
         self.compositor = compositor
         compositor.failed.connect(self.mediaError)
         if self.layers_view is None:
             self.layers_view = layers.LayersView(self)
             self.stacked.addWidget(self.layers_view)
-        self.layers_view.set_compositor(compositor)
-        self.current_layers = {key: descriptor.get(key) for key in ("uid", "videos", "text")}
+        self.layers_view.set_compositor(compositor, self.layers_html(text))
+        self.current_layers = {"type": "layers", "uid": descriptor["uid"], "videos": videos, "text": text}
         self.current_path = ""
         self.current_type = "layers"
         self.current_backend = ""
@@ -290,6 +297,13 @@ class MediaWidget(QWidget):
         self.stacked.setCurrentWidget(self.layers_view)
         self.notify_status_changed()
         return True
+
+    def layers_html(self, text):
+        if not (text.get("body") or text.get("title")):
+            return ""
+        return self.text_html(
+            text.get("title", ""), text.get("body", ""), text.get("footer", ""), text.get("options")
+        )
 
     def release_layers(self):
         if self.compositor is None:
@@ -361,6 +375,10 @@ class MediaWidget(QWidget):
 
     def update_text_options(self, options):
         """Update text options and refresh the current text panel without reloading content."""
+        if self.current_type == "layers":
+            layers.set_text_options(self.current_layers, options)
+            self.layers_view.set_html(self.layers_html(self.current_layers["text"]))
+            return
         if self.current_type != "text":
             return
         self.current_text_options = dict(options or {})
@@ -644,7 +662,7 @@ class MediaWidget(QWidget):
                 "options": self.current_text_options,
             }
         if self.current_type == "layers":
-            return {"type": "layers", **self.current_layers}
+            return dict(self.current_layers)
         return {"type": "empty"}
 
 

@@ -1,9 +1,11 @@
-"""Layers of one part: up to two videos and a text, composed only once.
+"""Layers of one part: up to two videos and a text over them.
 
 VLC normally draws straight on a window, and such a picture cannot be mixed
 with anything. Here VLC decodes each video into memory, a thread composes the
 frame at the real output size, and every view (operator preview and output)
-shows that same frame. Parts without layers never load this path.
+shows that same frame. The text belongs to the view: a slide waiting in the
+preview uses the same videos, without a second decoding, and the audience keeps
+the slide that was sent. Parts without layers never load this path.
 """
 
 from __future__ import annotations
@@ -62,9 +64,40 @@ def new_layers_descriptor(videos, text=None):
     }
 
 
+def text_of(descriptor):
+    """The text of a part, alone or over the videos; empty when there is none."""
+    descriptor = descriptor or {}
+    if descriptor.get("type") == "layers":
+        return descriptor.get("text") or {}
+    return descriptor if descriptor.get("type") == "text" else {}
+
+
+def clean_options(options):
+    """The videos are the background: the one of the song or Bible is left out."""
+    return {key: value for key, value in (options or {}).items() if not key.startswith("background")}
+
+
+def with_text(descriptor, text):
+    """``text`` over the videos of ``descriptor``; alone if it has no layers."""
+    if (descriptor or {}).get("type") != "layers" or text.get("type") != "text":
+        return text
+    inner = {key: text.get(key, "") for key in ("kind", "title", "body", "footer")}
+    inner["options"] = clean_options(text.get("options"))
+    return dict(descriptor, text=inner)
+
+
+def set_text_options(descriptor, options):
+    """Change the looks of the text of a part, alone or over the videos."""
+    if descriptor.get("type") == "layers":
+        descriptor["text"] = dict(descriptor.get("text") or {}, options=clean_options(options))
+    else:
+        descriptor["options"] = options
+
+
 def label(descriptor):
     names = [os.path.basename(video["path"]) for video in normalize_layers(descriptor.get("videos"))]
-    return "Camadas: " + " + ".join(names)
+    title = text_of(descriptor).get("title")
+    return "Camadas: " + " + ".join(names) + (f" · {title}" if title else "")
 
 
 class VideoLayer:
@@ -170,29 +203,35 @@ class Compositor(QObject):
     _closing = []
 
     @classmethod
-    def acquire(cls, descriptor, html, size, loop=True):
+    def acquire(cls, descriptor, size, loop=True):
         """The composition of ``descriptor`` at ``size``, shared between views."""
-        key = (descriptor.get("uid"), size.width(), size.height())
+        key = cls.key_of(descriptor, size)
         compositor = cls._shared.get(key)
         if compositor is None:
-            compositor = cls(descriptor["videos"], html, size, loop)
-            compositor._key = key
+            compositor = cls(descriptor["videos"], size, loop)
+            compositor.key = key
             cls._shared[key] = compositor
             compositor._thread.start()
         compositor._users += 1
         return compositor
 
-    def __init__(self, videos, html, size, loop):
+    @staticmethod
+    def key_of(descriptor, size):
+        return (descriptor.get("uid"), size.width(), size.height())
+
+    def __init__(self, videos, size, loop):
         super().__init__()
-        self._key = None
+        self.key = None
         self._users = 0
         self.size = QSize(size)
         self.loop = loop
-        self.image = None  # latest composed frame; replaced, never written again while shown
+        # Latest frame for each text; replaced, never written again while shown.
+        self.images = {}
         self.composed = 0
         self.playing = True
         self._videos = videos
-        self._html = html
+        self._texts = {}  # view: its text; replaced, because the thread reads it
+        self._rings = {}  # text: its images and the text already painted
         self._layers = []
         self._stop = threading.Event()
         self._waiting = False  # a frame was announced and no view took it yet
@@ -202,11 +241,22 @@ class Compositor(QObject):
     def users(self):
         return self._users
 
+    def texts(self):
+        """Different texts now shown over these videos (usually only one)."""
+        return tuple(dict.fromkeys(self._texts.values()))
+
+    def set_text(self, view, html):
+        """Text of one view; None when it no longer shows these videos."""
+        texts = {other: text for other, text in self._texts.items() if other != view}
+        if html is not None:
+            texts[view] = html
+        self._texts = texts
+
     def release(self):
         self._users -= 1
         if self._users > 0:
             return
-        self._shared.pop(self._key, None)
+        self._shared.pop(self.key, None)
         self._stop.set()
         # VLC may take a moment to stop: the operator does not wait for it. The
         # reference keeps this QObject alive until its thread ends.
@@ -248,9 +298,7 @@ class Compositor(QObject):
                 instance.release()
 
     def _loop(self):
-        overlay = self._render_text()
-        frames = [QImage(self.size, QImage.Format_RGB32) for _ in range(3)]
-        seen = None
+        seen = seen_texts = None
         playing = True
         period = 1.0 / FRAME_RATE
         due = checked = time.perf_counter()
@@ -271,44 +319,67 @@ class Compositor(QObject):
             current = [layer.frames for layer in self._layers]
             # Paused, VLC keeps repeating the same picture.
             paused = not playing and self.composed
-            if paused or self._waiting or current == seen:
+            # A new text is composed at once, also when paused or hidden: a slide
+            # changed during the blackout must be ready when it ends.
+            texts = self.texts()
+            if not texts or (texts == seen_texts and (paused or self._waiting or current == seen)):
                 time.sleep(POLL_SECONDS)
                 continue
-            seen = current
+            seen, seen_texts = current, texts
             # A late frame does not delay the next ones, unless it is very late.
             due = max(due + period, now - period)
-            image = frames[self.composed % len(frames)]
-            self._compose(image, overlay)
-            self.image = image
-            self.composed += 1
+            self.compose(texts)
             self._waiting = True
             self.frameReady.emit()
 
     def _watch_players(self, playing):
         states = [layer.player.get_state() for layer in self._layers]
-        for layer, state in zip(self._layers, states):
+        for layer, state in list(zip(self._layers, states)):
             if state == vlc.State.Error:
-                raise RuntimeError(os.path.basename(layer.path))
-            if state == vlc.State.Ended and self.loop and playing:
+                # The other video and the text go on.
+                self._layers.remove(layer)
+                layer.close()
+                self.failed.emit(f"Não foi possível tocar o vídeo das camadas: {os.path.basename(layer.path)}")
+            elif state == vlc.State.Ended and self.loop and playing:
                 layer.restart()
         if not self.loop and all(state == vlc.State.Ended for state in states):
             self.playing = False
 
-    def _compose(self, image, overlay):
+    def compose(self, texts=None):
+        """Mix the videos only once and put each text over a copy."""
+        texts = self.texts() if texts is None else texts
+        self._rings = {html: self._rings.get(html) or self._new_ring(html) for html in texts}
+        images = {html: frames[self.composed % len(frames)] for html, (frames, _) in self._rings.items()}
+        first, *others = images.values()
+        self._draw_videos(first)
+        for image in others:
+            painter = QPainter(image)
+            painter.setCompositionMode(QPainter.CompositionMode_Source)
+            painter.drawImage(0, 0, first)
+            painter.end()
+        for html, (_, overlay) in self._rings.items():
+            if overlay is not None:
+                painter = QPainter(images[html])
+                painter.drawImage(0, 0, overlay)
+                painter.end()
+        self.images = images
+        self.composed += 1
+
+    def _new_ring(self, html):
+        return [QImage(self.size, QImage.Format_RGB32) for _ in range(3)], self._render_text(html)
+
+    def _draw_videos(self, image):
         painter = QPainter(image)
         bottom = self._layers[0] if self._layers else None
         if bottom is None or not bottom.covers or bottom.opacity < 1 or not bottom.frames:
             painter.fillRect(image.rect(), Qt.black)
         for layer in self._layers:
             layer.draw(painter)
-        if overlay is not None:
-            painter.setOpacity(1.0)
-            painter.drawImage(0, 0, overlay)
         painter.end()
 
-    def _render_text(self):
+    def _render_text(self, html):
         """Text and its veil, painted once; it is only blended at each frame."""
-        if not self._html:
+        if not html:
             return None
         image = QImage(self.size, QImage.Format_ARGB32_Premultiplied)
         image.fill(TEXT_VEIL)
@@ -316,7 +387,7 @@ class Compositor(QObject):
         document.setDocumentMargin(0)
         document.setDefaultFont(QFont("Arial", 28))
         document.setTextWidth(max(1, self.size.width() - 2 * TEXT_PADDING))
-        document.setHtml(self._html)
+        document.setHtml(html)
         painter = QPainter(image)
         painter.translate(TEXT_PADDING, max(0.0, (self.size.height() - document.size().height()) / 2))
         document.drawContents(painter)
@@ -331,13 +402,22 @@ class LayersView(QWidget):
         super().__init__(parent)
         self.setAttribute(Qt.WA_OpaquePaintEvent, True)
         self.compositor = None
+        self.html = ""
+        self._image = None  # stays on screen until the first frame with a new text
         self.painted = 0
 
-    def set_compositor(self, compositor):
+    def set_html(self, html):
+        self.html = html
+        self.compositor.set_text(self, html)
+
+    def set_compositor(self, compositor, html=""):
         if self.compositor is not None:
             self.compositor.frameReady.disconnect(self._show_frame)
+            self.compositor.set_text(self, None)
         self.compositor = compositor
+        self._image = None
         if compositor is not None:
+            self.set_html(html)
             compositor.frameReady.connect(self._show_frame)
             compositor.taken()
         self.update()
@@ -354,7 +434,9 @@ class LayersView(QWidget):
 
     def paintEvent(self, _event):
         painter = QPainter(self)
-        image = self.compositor.image if self.compositor is not None else None
+        if self.compositor is not None:
+            self._image = self.compositor.images.get(self.html, self._image)
+        image = self._image
         if image is None:
             painter.fillRect(self.rect(), Qt.black)
         elif image.size() == self.size():

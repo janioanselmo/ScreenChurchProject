@@ -7,17 +7,23 @@ Formato: [Keep a Changelog](https://keepachangelog.com/), milestones v40 → v57
 
 ---
 
-## [1.2.0] — Não lançado / Unreleased — Camadas, primeira etapa / Layers, first stage
+## [1.2.0] — Não lançado / Unreleased — Camadas com letras e Bíblia / Layers with lyrics and Bible
 
 ### 🇧🇷 PT-BR
 - **Camadas**: dois vídeos ao mesmo tempo em cada parte, com ordem, opacidade e texto por cima (botão **🗐 Camadas**). Prévia e telão mostram a mesma imagem, composta uma só vez, a até 30 quadros por segundo.
+- **Letras e Bíblia sobre os vídeos**: em uma parte com camadas, slides e versículos entram por cima dos vídeos e mudam com as setas, sem reiniciar os vídeos. O público só vê o que foi enviado.
+- **Vídeo com defeito nas camadas**: o outro vídeo e o texto continuam.
+- **Aparência com as setas**: cor, tamanho e maiúsculas mudados durante a projeção valem também para os próximos versículos e slides.
 - **Biblioteca**: mídia ou música removida continua fora da lista ao reabrir o programa. O arquivo nunca é apagado, e adicionar de novo o traz de volta sem criar outra cópia. Música renomeada não volta mais com o título antigo.
-- Ainda não há: som nas camadas, imagem ou logotipo como camada, outros modos de mistura, setas de letra ou Bíblia sobre as camadas.
+- Ainda não há: som nas camadas, imagem ou logotipo como camada, outros modos de mistura.
 
 ### 🇺🇸 English
 - **Layers**: two videos at the same time in each part, with order, opacity and text over them (**🗐 Camadas** button). Preview and output show the same picture, composed only once, at up to 30 frames per second.
+- **Lyrics and Bible over the videos**: in a part with layers, slides and verses go over the videos and change with the arrow keys, without restarting the videos. The audience only sees what was sent.
+- **Broken video in the layers**: the other video and the text go on.
+- **Looks with the arrow keys**: color, size and upper case changed during the projection also apply to the next verses and slides.
 - **Library**: a removed media or song stays out of the list after reopening the program. The file is never deleted, and adding it again brings it back without another copy. A renamed song no longer comes back with the old title.
-- Not yet: sound in layers, picture or logo as a layer, other blend modes, lyrics or Bible arrow keys over the layers.
+- Not yet: sound in layers, picture or logo as a layer, other blend modes.
 
 ---
 

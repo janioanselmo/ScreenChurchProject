@@ -70,6 +70,7 @@ from constants import (
 )
 from bible_library import BibleLibraryMixin
 from data_storage import DataStorageMixin
+import layers
 from layers import Compositor, label as layers_label, new_layers_descriptor
 from layers_dialog import LayersDialog
 from media_widget import MediaWidget
@@ -843,8 +844,10 @@ class MainWindow(
 
         active = getattr(self, "active_text_navigation", {}) or {}
         active_panel = active.get("panel_index")
-        active_descriptor = active.get("descriptor")
-        if isinstance(active_panel, int) and isinstance(active_descriptor, dict):
+        if isinstance(active_panel, int):
+            # From the output, not from the text first projected: its color, size
+            # or upper case may have changed since then.
+            active_descriptor = layers.text_of(self.live_descriptor_for_panel(active_panel))
             navigation = dict((active_descriptor.get("options") or {}).get("_navigation", {}) or {})
             kind = active_descriptor.get("kind", "")
             if kind == "letra" and navigation.get("type") == "song":
@@ -853,9 +856,7 @@ class MainWindow(
                 return self.navigate_live_bible(active_panel, active_descriptor, navigation, step)
 
         for panel_index in self.live_navigation_candidate_indices():
-            descriptor = self.live_descriptor_for_panel(panel_index)
-            if descriptor.get("type") != "text":
-                continue
+            descriptor = layers.text_of(self.live_descriptor_for_panel(panel_index))
             kind = descriptor.get("kind", "")
             options = dict(descriptor.get("options", {}) or {})
             navigation = dict(options.get("_navigation", {}) or {})
@@ -938,7 +939,8 @@ class MainWindow(
         # The preview sync has usually loaded this text already; loading again
         # would restart a video background.
         if self.descriptor_content_signature(target.media_descriptor()) != self.descriptor_content_signature(descriptor):
-            target.clear_media()
+            if descriptor.get("type") != "layers":
+                target.clear_media()
             target.load_from_descriptor(descriptor)
         target.set_blackout(blackout)
         target.show()
@@ -966,6 +968,8 @@ class MainWindow(
 
     def replace_live_text_descriptor(self, panel_index, descriptor):
         """Replace the preview and projected panel with a navigated text descriptor."""
+        if self.is_projection_active():
+            descriptor = layers.with_text(self.live_descriptor_for_panel(panel_index), descriptor)
         # Another content may be waiting in the preview: leave it there.
         linked = self.is_linked(panel_index)
         if linked or not self.is_projection_active():
@@ -1159,7 +1163,17 @@ class MainWindow(
         if panel_index < 0 or panel_index >= len(self.media_widgets):
             return False
 
-        self.load_descriptor_to_preview(descriptor, panel_index)
+        # Layers not sent yet stay in the preview: the text goes over what the
+        # audience already sees.
+        preview = self.media_widgets[panel_index].media_descriptor()
+        live = self.live_descriptor_for_panel(panel_index) if self.is_projection_active() else preview
+        waiting = preview["type"] == "layers" and live.get("uid") != preview["uid"]
+        if waiting:
+            descriptor = layers.with_text(live, descriptor)
+            message += " As camadas da prévia esperam ⬆ Enviar ao telão."
+        else:
+            descriptor = layers.with_text(preview, descriptor)
+            self.load_descriptor_to_preview(descriptor, panel_index)
         self.active_text_navigation = {
             "panel_index": panel_index,
             "descriptor": descriptor,
@@ -1168,14 +1182,14 @@ class MainWindow(
         if not self.is_projection_active():
             self.toggle_fullscreen()
 
-        self.force_text_descriptor_to_projection(panel_index, descriptor, reveal=True)
+        self.force_text_descriptor_to_projection(panel_index, descriptor, reveal=True, linked=not waiting)
         self.schedule_projected_text_repaints(panel_index, descriptor)
 
         if self.is_projection_active():
             self.projection_window.activateWindow()
             self.projection_window.setFocus(Qt.OtherFocusReason)
 
-        self.show_status_message(message, 2200)
+        self.show_status_message(message, 6000 if waiting else 2200)
         self.request_save_session()
         return True
 
@@ -1648,7 +1662,7 @@ class MainWindow(
             (playlist_btn, "Carregar lista de mídias nesta parte"),
             (prev_btn, "Item anterior da lista"),
             (next_btn, "Próximo item da lista"),
-            (layers_btn, "Dois vídeos ao mesmo tempo, com texto por cima"),
+            (layers_btn, "Dois vídeos ao mesmo tempo, com texto, letra ou versículo por cima"),
             (clear_btn, "Limpar a prévia desta parte (o telão não muda)"),
             (blackout_btn, "Escurecer ou mostrar esta parte no telão"),
         ):
@@ -1774,7 +1788,10 @@ class MainWindow(
             text = current
         dialog = LayersDialog(videos, text, self)
         if dialog.exec_() == LayersDialog.Accepted:
-            self.load_layers_to_panel(panel_index, new_layers_descriptor(dialog.videos(), dialog.text()))
+            descriptor = new_layers_descriptor(dialog.videos(), dialog.text())
+            if current["type"] == "layers" and descriptor["videos"] == current["videos"]:
+                descriptor["uid"] = current["uid"]  # only the text changed: do not restart
+            self.load_layers_to_panel(panel_index, descriptor)
 
     def load_layers_to_panel(self, panel_index, descriptor):
         self.prepare_preview_change(panel_index)
@@ -1792,6 +1809,8 @@ class MainWindow(
         if panel_index < 0 or panel_index >= len(self.media_widgets):
             return
         self.prepare_preview_change(panel_index)
+        # In a part with layers, lyrics and verses go over the videos.
+        descriptor = layers.with_text(self.media_widgets[panel_index].media_descriptor(), descriptor)
         self.media_widgets[panel_index].load_from_descriptor(descriptor)
         self.refresh_panel_status(panel_index)
         self.select_panel(panel_index)
@@ -2376,19 +2395,19 @@ class MainWindow(
     def apply_text_case_to_kind(self, kind, mode):
         """Apply text-case changes to preview and live text panels immediately."""
         for widget in list(self.media_widgets) + list(self.projection_window.media_widgets):
-            if getattr(widget, "current_type", "") != "text":
+            text = layers.text_of(widget.media_descriptor())
+            if text.get("kind") != kind:
                 continue
-            if getattr(widget, "current_text_kind", "") != kind:
-                continue
-            options = dict(getattr(widget, "current_text_options", {}) or {})
+            options = dict(text.get("options") or {})
             options["text_case"] = mode
             widget.update_text_options(options)
 
         for descriptor in self.live_descriptors:
-            if descriptor.get("type") == "text" and descriptor.get("kind") == kind:
-                options = dict(descriptor.get("options", {}) or {})
+            text = layers.text_of(descriptor)
+            if text.get("kind") == kind:
+                options = dict(text.get("options") or {})
                 options["text_case"] = mode
-                descriptor["options"] = options
+                layers.set_text_options(descriptor, options)
         self.request_save_session()
         self.update_global_status()
 
@@ -2407,8 +2426,7 @@ class MainWindow(
         data = item.data(Qt.UserRole)
         descriptor = data.get("descriptor", {})
         panel_index = self.service_target_panel_index()
-        self.media_widgets[panel_index].load_from_descriptor(descriptor)
-        self.refresh_panel_status(panel_index)
+        self.load_descriptor_to_preview(descriptor, panel_index)
         self.show_status_message(f"Item carregado na prévia da parte {panel_index + 1}.", 3000)
         self.request_save_session()
 

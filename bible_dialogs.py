@@ -20,6 +20,8 @@ from PyQt5.QtWidgets import (
     QVBoxLayout,
 )
 
+import layers
+
 BIBLE_BOOKS_PT = [
     ("Gênesis", "Gn"), ("Êxodo", "Ex"), ("Levítico", "Lv"),
     ("Números", "Nm"), ("Deuteronômio", "Dt"), ("Josué", "Js"),
@@ -1066,19 +1068,19 @@ class BibleNavigatorDialog(QDialog):
         """Apply Bible visual style to current preview/live Bible panels in real time."""
         options = self.bible_text_options()
         for widget in list(self.main_window.media_widgets) + list(self.main_window.projection_window.media_widgets):
-            if getattr(widget, "current_type", "") != "text":
+            text = layers.text_of(widget.media_descriptor())
+            if text.get("kind") != "bíblia":
                 continue
-            if getattr(widget, "current_text_kind", "") != "bíblia":
-                continue
-            current_options = dict(getattr(widget, "current_text_options", {}) or {})
+            current_options = dict(text.get("options") or {})
             current_options.update(options)
             widget.update_text_options(current_options)
 
         for descriptor in self.main_window.live_descriptors:
-            if descriptor.get("type") == "text" and descriptor.get("kind") == "bíblia":
-                current_options = dict(descriptor.get("options", {}) or {})
+            text = layers.text_of(descriptor)
+            if text.get("kind") == "bíblia":
+                current_options = dict(text.get("options") or {})
                 current_options.update(options)
-                descriptor["options"] = current_options
+                layers.set_text_options(descriptor, current_options)
         self.main_window.save_session()
         self.main_window.update_global_status()
 
