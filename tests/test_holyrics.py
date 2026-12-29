@@ -23,7 +23,8 @@ def server():
             body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
             self.server.requests.append((self.path, body))
             good = self.path in ("/api/GetSongs?token=abc", "/api/GetThemes?token=abc")
-            answer = {"status": "ok", "data": self.server.songs} if good else {"status": "error", "error": "invalid token"}
+            data = self.server.themes if "GetThemes" in self.path else self.server.songs
+            answer = {"status": "ok", "data": data} if good else {"status": "error", "error": "invalid token"}
             raw = json.dumps(answer).encode("utf-8")
             self.send_response(200)
             self.end_headers()
@@ -33,7 +34,7 @@ def server():
             pass
 
     http = HTTPServer(("127.0.0.1", 0), Handler)
-    http.songs, http.requests = [], []
+    http.songs, http.themes, http.requests = [], [], []
     threading.Thread(target=http.serve_forever, daemon=True).start()
     yield http
     http.shutdown()
@@ -51,6 +52,7 @@ def run(window, monkeypatch, server, tokens):
         dialog.token_edit.setText(tokens.pop(0))
         return dialog.Accepted
 
+    monkeypatch.setattr(holyrics_import, "_last", dict(holyrics_import._last))
     monkeypatch.setattr(holyrics_import.HolyricsDialog, "exec_", accept)
     window.import_songs_holyrics()
 
@@ -103,3 +105,14 @@ def test_token_is_not_written_to_the_log(window, monkeypatch, server, boxes):
 @pytest.mark.parametrize("typed", ["127.0.0.1", "http://127.0.0.1:8091/", ""])
 def test_address_accepts_what_people_type(typed):
     assert holyrics_import.request_url(typed, " a b ") == "http://127.0.0.1:8091/api/GetSongs?token=a+b"
+
+
+def test_themes_come_together_and_only_once(window, monkeypatch, server, boxes):
+    server.songs = [item("Um", "a")]
+    server.themes = [{"name": "Natal", "font": {"color": "FF0000"}}, {"name": "Padrão"}, {"name": ""}, None]
+    run(window, monkeypatch, server, ["abc"])
+    assert window.themes.theme("Natal")["color"] == "#ff0000" and "Padrão (Holyrics)" in window.themes.names()
+    assert "Temas importados: 2" in boxes[-1][1]
+    window.themes.own["Natal"]["color"] = "#00ff00"
+    run(window, monkeypatch, server, ["abc"])
+    assert window.themes.theme("Natal")["color"] == "#00ff00" and "Temas importados: 0" in boxes[-1][1]

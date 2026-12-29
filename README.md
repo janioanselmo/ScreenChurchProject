@@ -141,7 +141,7 @@ No editor:
 - A letra usa o tamanho do tema e diminui sozinha quando não cabe. O título e o número do slide só aparecem para o operador.
 - Versículo que ficaria pequeno demais é dividido em partes, e as setas passam por elas antes do próximo.
 
-**Importar do Holyrics** (Letras → Importar do Holyrics): com o Holyrics aberto, ligue nele o *API Server* (Arquivo → Configurações) e crie um token com a permissão `GetSongs`. As músicas entram com a ordem dos slides; as já cadastradas não mudam, e nada muda no Holyrics. O token não é guardado. Fundos, áudios e Bíblias não vêm. Confira se você pode usar cada letra.
+**Importar do Holyrics** (Letras → Importar do Holyrics): com o Holyrics aberto, ligue nele o *API Server* (Arquivo → Configurações) e crie um token com as permissões `GetSongs` e `GetThemes`. As músicas entram com a ordem dos slides; as já cadastradas não mudam, e nada muda no Holyrics. Os temas vêm junto. O token não é guardado. Fundos, áudios e Bíblias não vêm. Confira se você pode usar cada letra.
 
 **Pesquisa online** (Letras → Pesquisar músicas online): busca por título/artista/letra, carrega no editor (duplo clique ou ⬇ Carregar). Botão 📋 Colar área de transferência tem proteção contra colar caminhos/URLs/logs.
 
@@ -315,7 +315,7 @@ Saving or importing a song whose title already exists asks before replacing the 
 - Lyrics use the size of the theme and shrink by themselves when they do not fit. Only the operator sees the title and the slide number.
 - A verse that would get too small is split into parts, and the arrows go through them before the next verse.
 
-**Import from Holyrics** (Letras → Importar do Holyrics): with Holyrics open, turn on its *API Server* (File → Settings) and create a token with the `GetSongs` permission. Songs come with their slide order; the ones already registered are kept, and nothing changes in Holyrics. The token is not stored. Backgrounds, audio and Bibles are not imported. Make sure you may use each song.
+**Import from Holyrics** (Letras → Importar do Holyrics): with Holyrics open, turn on its *API Server* (File → Settings) and create a token with the `GetSongs` and `GetThemes` permissions. Songs come with their slide order; the ones already registered are kept, and nothing changes in Holyrics. Themes come along. The token is not stored. Backgrounds, audio and Bibles are not imported. Make sure you may use each song.
 
 **Online search** (Lyrics → Search songs online): query by title/artist/lyrics, load into the editor (double-click or ⬇ Load). The 📋 paste-clipboard button blocks file paths, URLs and logs from being imported as lyrics.
 

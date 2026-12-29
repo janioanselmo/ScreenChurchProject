@@ -11,7 +11,7 @@ Formato: [Keep a Changelog](https://keepachangelog.com/), milestones v40 → v57
 
 ### 🇧🇷 PT-BR
 - **Letra maior**: ocupa a tela, com contorno e sombra, e diminui sozinha quando o texto não cabe. Músicas com o visual antigo passam para o novo; cor e caixa escolhidas por você continuam.
-- **Temas e molduras** (menu **Aparência**): oito temas prontos e um editor, com caixa ou faixa atrás da letra, borda, cantos redondos e transparência. Também traz os temas do Holyrics.
+- **Temas e molduras** (menu **Aparência**): oito temas prontos e um editor, com caixa ou faixa atrás da letra, borda, cantos redondos e transparência. Os temas do Holyrics vêm junto com as músicas, com o mesmo token.
 - **Só para o operador**: o público não vê mais o título da música nem o número do slide.
 - **Bíblia**: referência em destaque; versículo longo é dividido em partes, que as setas percorrem.
 - **Miniaturas** na lista de mídias, inclusive dos vídeos.
@@ -21,7 +21,7 @@ Formato: [Keep a Changelog](https://keepachangelog.com/), milestones v40 → v57
 
 ### 🇺🇸 English
 - **Bigger lyrics**: they fill the screen, with outline and shadow, and shrink by themselves when the text does not fit. Songs with the old looks move to the new ones; colors and boxes you chose are kept.
-- **Themes and frames** (**Aparência** menu): eight ready themes and an editor, with a box or band behind the lyrics, border, round corners and transparency. It also brings the themes of Holyrics.
+- **Themes and frames** (**Aparência** menu): eight ready themes and an editor, with a box or band behind the lyrics, border, round corners and transparency. The themes of Holyrics come with the songs, with the same token.
 - **For the operator only**: the audience no longer sees the song title or slide number.
 - **Bible**: highlighted reference; a long verse is split into parts, which the arrows go through.
 - **Thumbnails** in the media list, videos included.

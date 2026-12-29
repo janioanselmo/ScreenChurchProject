@@ -104,7 +104,7 @@ class HolyricsDialog(QDialog):
         help_label = QLabel(
             "1. Abra o Holyrics neste computador.\n"
             "2. No menu Arquivo → Configurações → API Server, ligue o servidor.\n"
-            f"3. Em \"gerenciar permissões\", crie um token com a permissão {action} e cole abaixo.\n\n"
+            "3. Em \"gerenciar permissões\", crie um token com as permissões GetSongs e GetThemes e cole abaixo.\n\n"
             "O que já está cadastrado aqui não é alterado, e nada muda no Holyrics."
         )
         help_label.setWordWrap(True)
@@ -124,24 +124,45 @@ class HolyricsDialog(QDialog):
         self.token_edit.setFocus()
 
 
-def ask_holyrics(parent, action, body, what):
-    """Ask for the token and bring the list of ``action``; None when cancelled."""
+_last = {"token": "", "address": DEFAULT_ADDRESS}  # until the program closes; never saved
+
+
+def _fetch(parent, action, body, what):
     from background_tasks import fetch_url_in_background
 
+    raw, _charset = fetch_url_in_background(
+        parent,
+        request_url(_last["address"], _last["token"], action),
+        headers={"Content-Type": "application/json"},
+        timeout=60,
+        title="Holyrics",
+        label=f"Lendo {what} do Holyrics…",
+        data=json.dumps(body).encode("utf-8"),
+    )
+    return raw
+
+
+def with_the_same_token(parent, action, body, what):
+    """The list of ``action`` with the token just used; empty if it does not allow it."""
+    try:
+        raw = _fetch(parent, action, body, what)
+        return answer_data(raw, action) if raw is not None else []
+    except ValueError:
+        return []
+
+
+def ask_holyrics(parent, action, body, what):
+    """Ask for the token and bring the list of ``action``; None when cancelled."""
+
     dialog = HolyricsDialog(parent, action, what)
+    dialog.token_edit.setText(_last["token"])
+    dialog.address_edit.setText(_last["address"])
     while dialog.exec_() == QDialog.Accepted:
         if not dialog.token_edit.text().strip():
             QMessageBox.information(parent, "Holyrics", "Cole o token criado no Holyrics.")
             continue
-        raw, _charset = fetch_url_in_background(
-            parent,
-            request_url(dialog.address_edit.text(), dialog.token_edit.text(), action),
-            headers={"Content-Type": "application/json"},
-            timeout=60,
-            title="Holyrics",
-            label=f"Lendo {what} do Holyrics…",
-            data=json.dumps(body).encode("utf-8"),
-        )
+        _last.update(token=dialog.token_edit.text().strip(), address=dialog.address_edit.text())
+        raw = _fetch(parent, action, body, what)
         try:
             if raw is None:
                 raise ValueError(

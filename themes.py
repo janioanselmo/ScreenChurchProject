@@ -104,6 +104,18 @@ class ThemeLibrary:
         else:
             self.own[name] = theme
 
+    def add_from_holyrics(self, items):
+        """Themes sent by Holyrics; the ones already brought are kept as they are."""
+        imported = 0
+        for item in items:
+            name = str(item.get("name") or "").strip() if isinstance(item, dict) else ""
+            if name in text_style.BUILT_IN:
+                name = f"{name} (Holyrics)"
+            if name and name not in self.own:
+                self.store(name, text_style.theme_from_holyrics(item))
+                imported += 1
+        return imported
+
     def remove(self, name):
         """A theme of the program goes back to what it was."""
         self.own.pop(name, None)
@@ -425,13 +437,7 @@ class ThemesDialog(QDialog):
         items = holyrics_import.ask_holyrics(self, "GetThemes", {}, "os temas")
         if items is None:
             return
-        imported = 0
-        for item in items:
-            name = str(item.get("name") or "").strip() if isinstance(item, dict) else ""
-            if name:
-                name = name if name not in self.library.names() else f"{name} (Holyrics)"
-                self.library.store(name, text_style.theme_from_holyrics(item))
-                imported += 1
+        imported = self.library.add_from_holyrics(items)
         self._fill_list(self.current)
         QMessageBox.information(self, "Holyrics", f"Temas importados: {imported}.")
 

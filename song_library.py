@@ -673,8 +673,16 @@ class SongLibraryMixin:
         songs = holyrics_import.songs_from_items(items)
         new, existing = holyrics_import.only_new(songs, [song.get("title", "") for song in self.songs])
         imported = self.upsert_imported_songs(new) if new else 0
+        themes = self.themes.add_from_holyrics(
+            holyrics_import.with_the_same_token(self, "GetThemes", {}, "os temas")
+        )
+        if themes:
+            self.themes.save()
         QMessageBox.information(
-            self, "Holyrics", f"Músicas importadas: {imported or 0}.\nJá cadastradas, sem alteração: {existing}."
+            self,
+            "Holyrics",
+            f"Músicas importadas: {imported or 0}.\nJá cadastradas, sem alteração: {existing}.\n"
+            f"Temas importados: {themes}." + ("\nVeja em Aparência → Temas e molduras das letras." if themes else ""),
         )
 
     def export_current_song_txt(self):
