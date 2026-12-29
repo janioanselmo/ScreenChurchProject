@@ -7,6 +7,16 @@ Formato: [Keep a Changelog](https://keepachangelog.com/), milestones v40 → v57
 
 ---
 
+## [1.2.1] — 2026-12-28 — Vídeo atrás da letra / Video behind the lyrics
+
+### 🇧🇷 PT-BR
+- **Vídeo de fundo**: com letra ou versículo sobre um vídeo, o público via só preto atrás do texto; agora o vídeo aparece na prévia e no telão, e continua sem reiniciar ao trocar de slide.
+
+### 🇺🇸 English
+- **Background video**: with lyrics or a verse over a video, the audience only saw black behind the text; the video now shows in the preview and output, and goes on without restarting when the slide changes.
+
+---
+
 ## [1.2.0] — 2026-12-28 — Camadas com letras e Bíblia / Layers with lyrics and Bible
 
 ### 🇧🇷 PT-BR
