@@ -133,6 +133,8 @@ No editor:
 - Salvar ou importar uma música com título já cadastrado pergunta antes de substituir a anterior.
 - Nos `.txt`, as linhas iniciais `Título:`, `Artista:`, `Autor:`, `Tom:`, `BPM:` etc. são lidas como dados, mesmo vazias.
 
+**Importar do Holyrics** (Letras → Importar do Holyrics): com o Holyrics aberto, ligue nele o *API Server* (Arquivo → Configurações) e crie um token com a permissão `GetSongs`. As músicas entram com a ordem dos slides; as já cadastradas não mudam, e nada muda no Holyrics. O token não é guardado. Fundos, áudios e Bíblias não vêm. Confira se você pode usar cada letra.
+
 **Pesquisa online** (Letras → Pesquisar músicas online): busca por título/artista/letra, carrega no editor (duplo clique ou ⬇ Carregar). Botão 📋 Colar área de transferência tem proteção contra colar caminhos/URLs/logs.
 
 ### Operação
@@ -299,6 +301,8 @@ In the editor: blank line = new slide, first slide = title + author, the rest = 
 
 The background video repeats and goes on playing from one slide to the next. It needs VLC.
 Saving or importing a song whose title already exists asks before replacing the previous one. In `.txt` files, the first lines `Título:`, `Artista:`, `Autor:`, `Tom:`, `BPM:` etc. are read as metadata, even when empty.
+
+**Import from Holyrics** (Letras → Importar do Holyrics): with Holyrics open, turn on its *API Server* (File → Settings) and create a token with the `GetSongs` permission. Songs come with their slide order; the ones already registered are kept, and nothing changes in Holyrics. The token is not stored. Backgrounds, audio and Bibles are not imported. Make sure you may use each song.
 
 **Online search** (Lyrics → Search songs online): query by title/artist/lyrics, load into the editor (double-click or ⬇ Load). The 📋 paste-clipboard button blocks file paths, URLs and logs from being imported as lyrics.
 

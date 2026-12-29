@@ -238,6 +238,7 @@ class MainWindow(
         self.add_menu_action(lyrics_menu, "Importar músicas JSON...", self.import_songs_json)
         self.add_menu_action(lyrics_menu, "Exportar músicas JSON...", self.export_songs_json)
         self.add_menu_action(lyrics_menu, "Importar músicas TXT...", self.import_songs_txt)
+        self.add_menu_action(lyrics_menu, "Importar do Holyrics...", self.import_songs_holyrics)
         self.add_menu_action(lyrics_menu, "Exportar música atual TXT...", self.export_current_song_txt)
 
         bible_menu = menu_bar.addMenu("Bíblia")

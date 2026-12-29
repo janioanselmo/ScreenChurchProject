@@ -672,6 +672,41 @@ class SongLibraryMixin:
         elif not imported:
             QMessageBox.information(self, "Importação", "Nenhuma música válida foi encontrada nos arquivos TXT.")
 
+    def import_songs_holyrics(self):
+        from background_tasks import fetch_url_in_background
+        import holyrics_import
+
+        dialog = holyrics_import.HolyricsDialog(self)
+        while dialog.exec_() == QDialog.Accepted:
+            if not dialog.token_edit.text().strip():
+                QMessageBox.information(self, "Holyrics", "Cole o token criado no Holyrics.")
+                continue
+            raw, _charset = fetch_url_in_background(
+                self,
+                holyrics_import.request_url(dialog.address_edit.text(), dialog.token_edit.text()),
+                headers={"Content-Type": "application/json"},
+                timeout=60,
+                title="Holyrics",
+                label="Lendo as músicas do Holyrics…",
+                data=holyrics_import.request_body(),
+            )
+            try:
+                if raw is None:
+                    raise ValueError(
+                        "Não foi possível ler as músicas. Confira se o Holyrics está aberto, se o API Server está "
+                        "ligado e se o token e o endereço estão certos."
+                    )
+                songs = holyrics_import.songs_from_answer(raw)
+            except ValueError as error:
+                QMessageBox.warning(self, "Holyrics", str(error))
+                continue
+            new, existing = holyrics_import.only_new(songs, [song.get("title", "") for song in self.songs])
+            imported = self.upsert_imported_songs(new) if new else 0
+            QMessageBox.information(
+                self, "Holyrics", f"Músicas importadas: {imported or 0}.\nJá cadastradas, sem alteração: {existing}."
+            )
+            return
+
     def export_current_song_txt(self):
         song = self.current_song_data_from_form()
         if not song.get("title"):

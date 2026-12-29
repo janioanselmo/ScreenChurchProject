@@ -275,11 +275,12 @@ def make_archive_in_background(parent, base_name: str, root_dir: str, *,
     return result["path"]
 
 
-def _fetch(url: str, headers: dict, timeout: int, cancelled: threading.Event, result: dict) -> None:
+def _fetch(url: str, headers: dict, timeout: int, cancelled: threading.Event, result: dict,
+           data: bytes = None) -> None:
     try:
         if urllib.parse.urlsplit(url).scheme not in ("http", "https"):
             raise ValueError("Endereço não permitido: use http ou https.")
-        request = urllib.request.Request(url, headers=headers or {})
+        request = urllib.request.Request(url, data=data, headers=headers or {})
         raw = b""
         with urllib.request.urlopen(request, timeout=timeout) as response:
             while not cancelled.is_set():
@@ -297,21 +298,23 @@ def _fetch(url: str, headers: dict, timeout: int, cancelled: threading.Event, re
 
 def fetch_url_in_background(parent, url: str, *, headers: dict = None,
                             timeout: int = 15,
-                            title: str = "Buscando online"):
-    """Download a page on another thread with a modal progress dialog.
+                            title: str = "Buscando online",
+                            label: str = "Buscando online…",
+                            data: bytes = None):
+    """Download a page on another thread with a modal progress dialog; `data` sends a POST.
 
     Returns (raw_bytes, charset) on success, or (None, None) on failure/cancel.
     urlopen cannot be interrupted, so cancelling returns at once and leaves the
     daemon thread to end by itself, without touching any Qt object.
     """
-    dialog = QProgressDialog("Buscando online…", "Cancelar", 0, 0, parent)
+    dialog = QProgressDialog(label, "Cancelar", 0, 0, parent)
     dialog.setWindowTitle(title)
     dialog.setWindowModality(Qt.WindowModal)
     dialog.setMinimumDuration(200)  # avoid flashing for sub-200 ms responses
 
     cancelled = threading.Event()
     result = {}
-    thread = threading.Thread(target=_fetch, args=(url, headers, timeout, cancelled, result), daemon=True)
+    thread = threading.Thread(target=_fetch, args=(url, headers, timeout, cancelled, result, data), daemon=True)
     loop = QEventLoop()
     timer = QTimer()
     timer.setInterval(30)
@@ -330,6 +333,7 @@ def fetch_url_in_background(parent, url: str, *, headers: dict = None,
     if was_cancelled:
         return None, None
     if "error" in result:
-        log_warning(f"Falha HTTP em {url}: {result['error']}")
+        # Without the query: it may carry a token.
+        log_warning(f"Falha HTTP em {url.split('?')[0]}: {result['error']}")
         return None, None
     return result["raw"], result["charset"]

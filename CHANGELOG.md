@@ -7,6 +7,16 @@ Formato: [Keep a Changelog](https://keepachangelog.com/), milestones v40 → v57
 
 ---
 
+## [1.3.0] — 2026-12-29 — Músicas do Holyrics / Songs from Holyrics
+
+### 🇧🇷 PT-BR
+- **Letras → Importar do Holyrics**: traz as músicas pela API do próprio Holyrics, com um token criado por você. Não altera as já cadastradas nem o Holyrics.
+
+### 🇺🇸 English
+- **Letras → Importar do Holyrics**: brings the songs through the API of Holyrics itself, with a token you create. Neither the registered songs nor Holyrics are changed.
+
+---
+
 ## [1.2.1] — 2026-12-28 — Vídeo atrás da letra / Video behind the lyrics
 
 ### 🇧🇷 PT-BR
