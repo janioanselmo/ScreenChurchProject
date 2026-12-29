@@ -17,8 +17,8 @@ import time
 import uuid
 
 from PyQt5 import sip
-from PyQt5.QtCore import QObject, QPoint, QRect, QSize, Qt, pyqtSignal
-from PyQt5.QtGui import QColor, QFont, QImage, QPainter, QTextDocument
+from PyQt5.QtCore import QObject, QPoint, QRect, QSize, Qt, QTimer, pyqtSignal
+from PyQt5.QtGui import QImage, QPainter
 from PyQt5.QtWidgets import QWidget
 
 try:
@@ -26,14 +26,14 @@ try:
 except (ImportError, OSError):
     vlc = None
 
+import text_style
 from error_handler import log_warning
 
 FRAME_RATE = 30
 POLL_SECONDS = 0.003
 MAX_VIDEO_LAYERS = 2
-TEXT_PADDING = 36
 ROTATED = 4  # libvlc_video_orient_t: from here on, a phone video on its side
-TEXT_VEIL = QColor(0, 0, 0, 90)
+FADE_SECONDS = 0.25
 
 
 def available():
@@ -245,11 +245,11 @@ class Compositor(QObject):
         """Different texts now shown over these videos (usually only one)."""
         return tuple(dict.fromkeys(self._texts.values()))
 
-    def set_text(self, view, html):
+    def set_text(self, view, spec):
         """Text of one view; None when it no longer shows these videos."""
         texts = {other: text for other, text in self._texts.items() if other != view}
-        if html is not None:
-            texts[view] = html
+        if spec is not None:
+            texts[view] = spec
         self._texts = texts
 
     def release(self):
@@ -348,8 +348,8 @@ class Compositor(QObject):
     def compose(self, texts=None):
         """Mix the videos only once and put each text over a copy."""
         texts = self.texts() if texts is None else texts
-        self._rings = {html: self._rings.get(html) or self._new_ring(html) for html in texts}
-        images = {html: frames[self.composed % len(frames)] for html, (frames, _) in self._rings.items()}
+        self._rings = {spec: self._rings.get(spec) or self._new_ring(spec) for spec in texts}
+        images = {spec: frames[self.composed % len(frames)] for spec, (frames, _) in self._rings.items()}
         first, *others = images.values()
         self._draw_videos(first)
         for image in others:
@@ -357,16 +357,16 @@ class Compositor(QObject):
             painter.setCompositionMode(QPainter.CompositionMode_Source)
             painter.drawImage(0, 0, first)
             painter.end()
-        for html, (_, overlay) in self._rings.items():
+        for spec, (_, overlay) in self._rings.items():
             if overlay is not None:
-                painter = QPainter(images[html])
+                painter = QPainter(images[spec])
                 painter.drawImage(0, 0, overlay)
                 painter.end()
         self.images = images
         self.composed += 1
 
-    def _new_ring(self, html):
-        return [QImage(self.size, QImage.Format_RGB32) for _ in range(3)], self._render_text(html)
+    def _new_ring(self, spec):
+        return [QImage(self.size, QImage.Format_RGB32) for _ in range(3)], text_style.render_text(spec, self.size) if spec else None
 
     def _draw_videos(self, image):
         painter = QPainter(image)
@@ -377,23 +377,6 @@ class Compositor(QObject):
             layer.draw(painter)
         painter.end()
 
-    def _render_text(self, html):
-        """Text and its veil, painted once; it is only blended at each frame."""
-        if not html:
-            return None
-        image = QImage(self.size, QImage.Format_ARGB32_Premultiplied)
-        image.fill(TEXT_VEIL)
-        document = QTextDocument()
-        document.setDocumentMargin(0)
-        document.setDefaultFont(QFont("Arial", 28))
-        document.setTextWidth(max(1, self.size.width() - 2 * TEXT_PADDING))
-        document.setHtml(html)
-        painter = QPainter(image)
-        painter.translate(TEXT_PADDING, max(0.0, (self.size.height() - document.size().height()) / 2))
-        document.drawContents(painter)
-        painter.end()
-        return image
-
 
 class LayersView(QWidget):
     """Shows the composed frame; the preview only draws it smaller."""
@@ -402,22 +385,27 @@ class LayersView(QWidget):
         super().__init__(parent)
         self.setAttribute(Qt.WA_OpaquePaintEvent, True)
         self.compositor = None
-        self.html = ""
+        self.spec = ""
         self._image = None  # stays on screen until the first frame with a new text
+        self._image_spec = ""
+        self._old = None  # previous slide, fading out
+        self._changed = 0.0
         self.painted = 0
 
-    def set_html(self, html):
-        self.html = html
-        self.compositor.set_text(self, html)
+    def set_spec(self, spec):
+        self.spec = spec
+        if spec:
+            text_style.render_text(spec, self.compositor.size)  # the videos do not wait for it
+        self.compositor.set_text(self, spec)
 
-    def set_compositor(self, compositor, html=""):
+    def set_compositor(self, compositor, spec=""):
         if self.compositor is not None:
             self.compositor.frameReady.disconnect(self._show_frame)
             self.compositor.set_text(self, None)
         self.compositor = compositor
-        self._image = None
+        self._image = self._old = None
         if compositor is not None:
-            self.set_html(html)
+            self.set_spec(spec)
             compositor.frameReady.connect(self._show_frame)
             compositor.taken()
         self.update()
@@ -434,15 +422,30 @@ class LayersView(QWidget):
 
     def paintEvent(self, _event):
         painter = QPainter(self)
-        if self.compositor is not None:
-            self._image = self.compositor.images.get(self.html, self._image)
-        image = self._image
-        if image is None:
+        image = self.compositor.images.get(self.spec) if self.compositor is not None else None
+        if image is not None:
+            if self._image is not None and self._image_spec != self.spec:
+                # A copy: the composition goes on writing on its own images.
+                self._old, self._changed = self._image.copy(), time.perf_counter()
+            self._image, self._image_spec = image, self.spec
+        if self._image is None:
             painter.fillRect(self.rect(), Qt.black)
-        elif image.size() == self.size():
+        else:
+            self._draw(painter, self._image)
+        if self._old is not None:
+            left = 1 - (time.perf_counter() - self._changed) / FADE_SECONDS
+            if left > 0:
+                painter.setOpacity(left)
+                self._draw(painter, self._old)
+                QTimer.singleShot(15, self.update)
+            else:
+                self._old = None
+        painter.end()
+        self.painted += 1
+
+    def _draw(self, painter, image):
+        if image.size() == self.size():
             painter.drawImage(0, 0, image)
         else:
             painter.setRenderHint(QPainter.SmoothPixmapTransform, True)
             painter.drawImage(QRect(QPoint(0, 0), self.size()), image)
-        painter.end()
-        self.painted += 1

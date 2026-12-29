@@ -21,6 +21,8 @@ from PyQt5.QtWidgets import (
 )
 
 import layers
+import text_style
+from themes import BIBLE, fill_theme_combo
 
 BIBLE_BOOKS_PT = [
     ("Gênesis", "Gn"), ("Êxodo", "Ex"), ("Levítico", "Lv"),
@@ -471,9 +473,10 @@ class BibleNavigatorDialog(QDialog):
         self.search_results = []
         self.quick_search_dialog = None
         self.bible_background_path = ""
-        self.bible_font_size = 54
-        self.bible_alignment = "center"
-        self.bible_text_color = "#ffffff"
+        self.bible_theme = ""
+        self.bible_font_size = 0  # % of the height; 0: the one of the theme
+        self.bible_alignment = ""
+        self.bible_text_color = ""
         self.bible_text_box_enabled = False
         self.bible_text_box_color = "#000000"
 
@@ -507,6 +510,15 @@ class BibleNavigatorDialog(QDialog):
         root.addLayout(top)
 
         style_row = QHBoxLayout()
+        self.theme_combo = QComboBox()
+        self.theme_combo.setToolTip("Tema da Bíblia: fonte, cores, moldura e fundo")
+        fill_theme_combo(self.theme_combo, self.main_window.themes, self.bible_theme, BIBLE)
+        self.theme_combo.currentIndexChanged.connect(self.choose_bible_theme)
+        themes_button = QPushButton("🖌")
+        themes_button.setToolTip("Criar e mudar temas e molduras")
+        themes_button.clicked.connect(self.edit_themes)
+        style_row.addWidget(self.theme_combo)
+        style_row.addWidget(themes_button)
         self.bible_case_button = QPushButton()
         self.bible_case_button.setToolTip(
             "Alternar caixa da projeção bíblica: normal, maiúsculo ou minúsculo"
@@ -541,8 +553,8 @@ class BibleNavigatorDialog(QDialog):
         align_left_button.clicked.connect(lambda: self.set_bible_alignment("left"))
         align_center_button.clicked.connect(lambda: self.set_bible_alignment("center"))
         align_justify_button.clicked.connect(lambda: self.set_bible_alignment("justify"))
-        font_minus_button.clicked.connect(lambda: self.change_bible_font_size(-4))
-        font_plus_button.clicked.connect(lambda: self.change_bible_font_size(4))
+        font_minus_button.clicked.connect(lambda: self.change_bible_font_size(-1))
+        font_plus_button.clicked.connect(lambda: self.change_bible_font_size(1))
         text_color_button.clicked.connect(self.choose_bible_text_color)
         box_button.clicked.connect(self.toggle_bible_text_box)
         box_color_button.clicked.connect(self.choose_bible_box_color)
@@ -550,9 +562,9 @@ class BibleNavigatorDialog(QDialog):
         video_bg_button.clicked.connect(lambda: self.choose_bible_background("video"))
         clear_bg_button.clicked.connect(self.clear_bible_background)
 
-        self.background_label = QLabel("Fundo: padrão escuro")
+        self.background_label = QLabel("Fundo: o do tema")
         self.background_label.setStyleSheet("color: #d7d7d7;")
-        self.font_size_label = QLabel(f"Fonte: {self.bible_font_size}")
+        self.font_size_label = QLabel("Letra: auto")
         self.font_size_label.setStyleSheet("color: #d7d7d7;")
 
         for button in (
@@ -948,37 +960,14 @@ class BibleNavigatorDialog(QDialog):
             book = data["book"]
             chapter = data["chapter"]
             verse = data["verse"]
-            first = int(verse.get("number", 0))
-            last = first
-            reference = f"{book.get('name')} {chapter.get('number')}:{verse.get('number')}"
-            body = f"{verse.get('number')}. {verse.get('text')}"
+            verses = [verse]
         else:
             book = self.current_book
             chapter = self.current_chapter
-            selected_items = self.verse_list.selectedItems() or [item]
-            verses = [i.data(Qt.UserRole) for i in selected_items]
-            verses = sorted(verses, key=lambda v: int(v.get("number", 0)))
-            first = int(verses[0].get("number", 0))
-            last = int(verses[-1].get("number", 0))
-            reference = f"{book.get('name')} {chapter.get('number')}:{first}" + (f"-{last}" if last != first else "")
-            body = "\n".join(f"{v.get('number')}. {v.get('text')}" for v in verses)
-        options = self.bible_text_options()
-        options["_navigation"] = {
-            "type": "bible",
-            "version": self.version_combo.currentText(),
-            "book": book.get("name"),
-            "chapter": int(chapter.get("number", 1)),
-            "verse": first,
-            "last_verse": last,
-        }
-        return {
-            "type": "text",
-            "kind": "bíblia",
-            "title": reference,
-            "body": body,
-            "footer": self.version_combo.currentText(),
-            "options": options,
-        }
+            verses = [i.data(Qt.UserRole) for i in self.verse_list.selectedItems() or [item]]
+        return self.main_window.bible_descriptor(
+            self.version_combo.currentText(), book, chapter, verses, self.bible_text_options(), self.target_index()
+        )
 
     def cycle_bible_text_case(self):
         self.main_window.bible_text_case = self.main_window.next_text_case(
@@ -1000,7 +989,9 @@ class BibleNavigatorDialog(QDialog):
     def bible_text_options(self):
         return {
             "text_case": getattr(self.main_window, "bible_text_case", "normal"),
-            "font_size": self.bible_font_size,
+            "theme": self.bible_theme,
+            "theme_data": self.main_window.themes.theme(self.bible_theme, BIBLE),
+            "size": self.bible_font_size,
             "alignment": self.bible_alignment,
             "text_color": self.bible_text_color,
             "text_box_enabled": self.bible_text_box_enabled,
@@ -1022,12 +1013,25 @@ class BibleNavigatorDialog(QDialog):
         self.apply_bible_style_to_existing()
 
     def change_bible_font_size(self, delta):
-        self.bible_font_size = max(18, min(120, self.bible_font_size + int(delta)))
-        self.font_size_label.setText(f"Fonte: {self.bible_font_size}")
+        current = self.bible_font_size or round(text_style.look_of(self.bible_text_options())["size"])
+        self.bible_font_size = max(3, min(40, current + int(delta)))
+        self.font_size_label.setText(f"Letra: {self.bible_font_size} %")
         self.apply_bible_style_to_existing()
 
+    def choose_bible_theme(self, _index=0):
+        """A theme brings everything: the adjustments made before are undone."""
+        self.bible_theme = self.theme_combo.currentData() or ""
+        self.bible_font_size, self.bible_alignment, self.bible_text_color = 0, "", ""
+        self.bible_text_box_enabled = False
+        self.font_size_label.setText("Letra: auto")
+        self.apply_bible_style_to_existing()
+
+    def edit_themes(self):
+        self.main_window.open_themes(self.bible_theme or self.main_window.themes.defaults[BIBLE])
+        fill_theme_combo(self.theme_combo, self.main_window.themes, self.bible_theme, BIBLE)
+
     def choose_bible_text_color(self):
-        color = QColorDialog.getColor(QColor(self.bible_text_color), self, "Cor da letra")
+        color = QColorDialog.getColor(QColor(self.bible_text_color or "#ffffff"), self, "Cor da letra")
         if color.isValid():
             self.bible_text_color = color.name()
             self.apply_bible_style_to_existing()
@@ -1045,7 +1049,7 @@ class BibleNavigatorDialog(QDialog):
 
     def clear_bible_background(self):
         self.bible_background_path = ""
-        self.background_label.setText("Fundo: padrão escuro")
+        self.background_label.setText("Fundo: o do tema")
         self.apply_bible_style_to_existing()
 
     def choose_bible_background(self, mode):

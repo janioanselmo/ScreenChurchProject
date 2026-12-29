@@ -242,9 +242,10 @@ def test_preview_text_is_scaled(screens, make_window):
     window.load_text_to_panel(0, "t", "corpo")
     preview = window.media_widgets[0]
     assert preview.content_scale == pytest.approx(340 / 1280, rel=0.02)
-    assert f"font-size:{round(42 * preview.content_scale)}px" in preview.text_label.text()
+    assert preview.text_label.key[1:] == (preview.panel_width, preview.panel_height, preview.output_size), "composed as in the output"
     window.toggle_fullscreen()
-    assert "font-size:42px" in window.projection_window.media_widgets[0].text_label.text()
+    output = window.projection_window.media_widgets[0]
+    assert output.text_label.text() == preview.text_label.text() and output.text_label.image.width() == output.panel_width
 
 
 # --- Bible and online search -------------------------------------------------

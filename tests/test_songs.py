@@ -43,7 +43,7 @@ def test_startup_with_songs_in_the_folder(make_window, tmp_path):
     folder.mkdir(parents=True)
     (folder / "boa.txt").write_text("Título: Boa\n\nletra", encoding="utf-8")
     (folder / "ansi.txt").write_bytes("Título: Ação\n\nletra".encode("latin-1"))
-    (folder / "ruim.json").write_text('{"title": "X", "style": {"font_size": "grande"}}', encoding="utf-8")
+    (folder / "ruim.json").write_text('{"title": "X", ', encoding="utf-8")
     window = make_window()
     assert [s["title"] for s in window.songs] == ["Ação", "Boa"]
     assert "ruim.json" in (tmp_path / "crash.log").read_text(encoding="utf-8")

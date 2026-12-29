@@ -301,7 +301,7 @@ class DataStorageMixin:
         # (useful for unit tests or headless tooling).
         from background_tasks import make_archive_in_background
         zip_path = make_archive_in_background(
-            self, filename, self._data_root, exclude_dirs=[self.data_path("backups")]
+            self, filename, self._data_root, exclude_dirs=[self.data_path("backups"), self.data_path("thumbnails")]
         )
         if zip_path:
             self.show_status_message(f"Backup criado: {zip_path}", 6000)

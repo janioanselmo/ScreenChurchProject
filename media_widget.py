@@ -2,7 +2,7 @@ import os
 import sys
 
 from PyQt5.QtCore import QPropertyAnimation, QSize, QTimer, Qt, QUrl, pyqtSignal
-from PyQt5.QtGui import QFont, QPixmap
+from PyQt5.QtGui import QPixmap
 from PyQt5.QtMultimedia import QMediaContent, QMediaPlayer
 from PyQt5.QtMultimediaWidgets import QVideoWidget
 from PyQt5.QtWidgets import (
@@ -20,6 +20,8 @@ except (ImportError, OSError):
     vlc = None
 
 import layers
+import pictures
+import text_style
 
 from constants import (
     DEFAULT_PANEL_HEIGHT,
@@ -106,10 +108,7 @@ class MediaWidget(QWidget):
         self.text_plain_background.setStyleSheet("background-color: #050505;")
         self.text_background_stack.addWidget(self.text_plain_background)
 
-        self.text_background_image = QLabel(self.text_page)
-        self.text_background_image.setAlignment(Qt.AlignCenter)
-        self.text_background_image.setScaledContents(False)
-        self.text_background_image.setStyleSheet("background-color: #050505;")
+        self.text_background_image = pictures.FadingView(self.text_page)
         self.text_background_stack.addWidget(self.text_background_image)
 
         # Painted by Qt: a video window of VLC would be covered by the text label.
@@ -118,15 +117,7 @@ class MediaWidget(QWidget):
 
         text_layout.addWidget(self.text_background_stack, 0, 0)
 
-        self.text_label = QLabel(self.text_page)
-        self.text_label.setAlignment(Qt.AlignCenter)
-        self.text_label.setWordWrap(True)
-        self.text_label.setTextFormat(Qt.RichText)
-        self.text_label.setAttribute(Qt.WA_TranslucentBackground, True)
-        self.text_label.setStyleSheet(
-            "background-color: rgba(0, 0, 0, 90); color: #ffffff; padding: 36px;"
-        )
-        self.text_label.setFont(QFont("Arial", 28))
+        self.text_label = pictures.FadingView(self.text_page)
         text_layout.addWidget(self.text_label, 0, 0)
         self.text_label.raise_()
         self.stacked.addWidget(self.text_page)
@@ -216,13 +207,7 @@ class MediaWidget(QWidget):
         self.current_text_title = ""
         self.current_text_body = ""
         self.current_text_footer = ""
-        scaled = pixmap.scaled(
-            self.panel_width,
-            self.panel_height,
-            Qt.KeepAspectRatio,
-            Qt.SmoothTransformation,
-        )
-        self.label_image.setPixmap(scaled)
+        self.label_image.setPixmap(pictures.without_bars(pixmap, QSize(self.panel_width, self.panel_height)))
         self.show_image_page()
         self.update_overlay_text()
         return True
@@ -259,7 +244,7 @@ class MediaWidget(QWidget):
         ):
             # Another slide over the same videos: they go on playing.
             self.current_layers["text"] = text
-            self.layers_view.set_html(self.layers_html(text))
+            self.layers_view.set_spec(self.layers_spec(text))
             self.blackout_enabled = False
             self.stacked.setCurrentWidget(self.layers_view)
             self.notify_status_changed()
@@ -287,7 +272,7 @@ class MediaWidget(QWidget):
         if self.layers_view is None:
             self.layers_view = layers.LayersView(self)
             self.stacked.addWidget(self.layers_view)
-        self.layers_view.set_compositor(compositor, self.layers_html(text))
+        self.layers_view.set_compositor(compositor, self.layers_spec(text))
         self.current_layers = {"type": "layers", "uid": descriptor["uid"], "videos": videos, "text": text}
         self.current_path = ""
         self.current_type = "layers"
@@ -297,11 +282,11 @@ class MediaWidget(QWidget):
         self.notify_status_changed()
         return True
 
-    def layers_html(self, text):
+    def layers_spec(self, text):
         if not (text.get("body") or text.get("title")):
             return ""
-        return self.text_html(
-            text.get("title", ""), text.get("body", ""), text.get("footer", ""), text.get("options")
+        return text_style.text_spec(
+            text.get("kind"), text.get("title", ""), text.get("body", ""), text.get("footer", ""), text.get("options")
         )
 
     def release_layers(self):
@@ -313,70 +298,23 @@ class MediaWidget(QWidget):
         self.compositor = None
 
     def refresh_text_label(self):
-        padding = max(1, round(36 * self.content_scale))
-        self.text_label.setStyleSheet(
-            f"background-color: rgba(0, 0, 0, 90); color: #ffffff; padding: {padding}px;"
-        )
-        self.text_label.setText(
-            self.text_html(
+        self.text_label.show_text(
+            text_style.text_spec(
+                self.current_text_kind,
                 self.current_text_title,
                 self.current_text_body,
                 self.current_text_footer,
                 self.current_text_options,
-                self.content_scale,
-            )
+            ),
+            QSize(self.panel_width, self.panel_height),
+            self.output_size,
         )
-
-    def text_html(self, title, body, footer, options, scale=1.0):
-        options = dict(options or {})
-        mode = options.get("text_case", "normal")
-        title_html = self._html_escape(self.apply_text_case(title, mode))
-        body_html = self._html_escape(self.apply_text_case(body, mode)).replace("\n", "<br>")
-        footer_html = self._html_escape(self.apply_text_case(footer, mode))
-        try:
-            font_size = int(options.get("font_size", 42) or 42)
-        except (TypeError, ValueError):
-            font_size = 42
-        text_color = options.get("text_color", "#ffffff")
-        alignment = options.get("alignment", "center")
-        if alignment not in {"left", "center", "right", "justify"}:
-            alignment = "center"
-        box_enabled = bool(options.get("text_box_enabled", False))
-        box_color = options.get("text_box_color", "#000000")
-        def px(size):
-            return max(1, round(size * scale))
-
-        body_style = (
-            f"font-size:{px(font_size)}px;line-height:1.22;color:{text_color};"
-            f"text-align:{alignment};font-weight:700;"
-        )
-        if box_enabled:
-            body_style += (
-                f"background-color:{box_color};display:inline-block;"
-                f"padding:{px(8)}px {px(18)}px;border-radius:2px;"
-            )
-        html = "<div style='width:100%; text-align:center;'>"
-        if title_html:
-            html += f"<div style='font-size:{px(32)}px;font-weight:700;margin-bottom:{px(22)}px;color:{text_color};'>{title_html}</div>"
-        html += f"<div style='{body_style}'>{body_html}</div>"
-        if footer_html:
-            html += f"<div style='font-size:{px(22)}px;margin-top:{px(26)}px;color:#dddddd;'>{footer_html}</div>"
-        return html + "</div>"
-
-    @staticmethod
-    def apply_text_case(text, mode):
-        value = str(text or "")
-        if mode == "upper":
-            return value.upper()
-        if mode == "lower":
-            return value.lower()
-        return value
 
     def update_text_options(self, options):
         """Update text options and refresh the current text panel without reloading content."""
         if self.current_type == "layers":
             layers.set_text_options(self.current_layers, options)
-            self.layers_view.set_html(self.layers_html(self.current_layers["text"]))
+            self.layers_view.set_spec(self.layers_spec(self.current_layers["text"]))
             return
         if self.current_type != "text":
             return
@@ -389,20 +327,23 @@ class MediaWidget(QWidget):
     def apply_text_background(self):
         background_type = self.current_text_options.get("background_type", "none")
         background_path = self.current_text_options.get("background_path", "")
+        theme_background = (self.current_text_options.get("theme_data") or {}).get("background")
+        if background_type == "none" and theme_background:
+            background_path = theme_background
+            extension = os.path.splitext(background_path)[1].lower()
+            background_type = "video" if extension in VIDEO_EXTENSIONS else "image"
         self.text_background_type = background_type
         self.text_background_path = background_path
 
         if background_type == "image" and background_path and os.path.isfile(background_path):
-            pixmap = QPixmap(background_path)
-            if not pixmap.isNull():
-                scaled = pixmap.scaled(
-                    self.panel_width,
-                    self.panel_height,
-                    Qt.KeepAspectRatioByExpanding,
-                    Qt.SmoothTransformation,
-                )
+            size = QSize(self.panel_width, self.panel_height)
+            key = (background_path, size.width(), size.height())
+            if self.text_background_image.key != key:
+                pixmap = QPixmap(background_path)
+                if not pixmap.isNull():
+                    self.text_background_image.show_image(pictures.covering(pixmap, size), key)
+            if self.text_background_image.key == key:
                 self.stop_text_background_video()
-                self.text_background_image.setPixmap(scaled)
                 self.text_background_stack.setCurrentWidget(self.text_background_image)
                 return
 
@@ -473,16 +414,6 @@ class MediaWidget(QWidget):
             self.vlc_instance = None
 
         self._vlc_available = False
-
-    @staticmethod
-    def _html_escape(text):
-        return (
-            str(text)
-            .replace("&", "&amp;")
-            .replace("<", "&lt;")
-            .replace(">", "&gt;")
-            .replace('"', "&quot;")
-        )
 
     def load_video(self, filepath):
         filepath = os.path.abspath(filepath)

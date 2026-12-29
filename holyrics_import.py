@@ -1,4 +1,4 @@
-"""Songs from Holyrics, through its own API Server (GetSongs).
+"""Songs and themes from Holyrics, through its own API Server (GetSongs, GetThemes).
 
 Holyrics keeps its database encrypted; the program itself hands the songs over when
 the user turns the API Server on and creates a token. Nothing is written there.
@@ -11,21 +11,17 @@ import json
 import re
 import urllib.parse
 
-from PyQt5.QtWidgets import QDialog, QDialogButtonBox, QFormLayout, QLabel, QLineEdit, QVBoxLayout
+from PyQt5.QtWidgets import QDialog, QDialogButtonBox, QFormLayout, QLabel, QLineEdit, QMessageBox, QVBoxLayout
 
 DEFAULT_ADDRESS = "127.0.0.1:8091"
 FIELDS = "title,artist,author,note,copyright,key,bpm,slides,order,archived"
 
 
-def request_url(address: str, token: str) -> str:
+def request_url(address: str, token: str, action: str = "GetSongs") -> str:
     address = re.sub(r"^https?://", "", address.strip()).strip("/") or DEFAULT_ADDRESS
     if ":" not in address:
         address += ":8091"
-    return f"http://{address}/api/GetSongs?" + urllib.parse.urlencode({"token": token.strip()})
-
-
-def request_body() -> bytes:
-    return json.dumps({"fields": FIELDS}).encode("utf-8")
+    return f"http://{address}/api/{action}?" + urllib.parse.urlencode({"token": token.strip()})
 
 
 def _slide_texts(song: dict) -> list:
@@ -38,17 +34,26 @@ def _slide_texts(song: dict) -> list:
     return [text for text in slides if text]
 
 
-def songs_from_answer(raw: bytes) -> list:
-    """Songs in the ScreenChurch format. Raises ValueError when Holyrics refuses."""
+def answer_data(raw: bytes, action: str = "GetSongs") -> list:
+    """List sent by Holyrics. Raises ValueError when it refuses."""
     try:
         answer = json.loads(raw.decode("utf-8"))
     except ValueError as error:
         raise ValueError("A resposta não veio do Holyrics. Confira o endereço.") from error
     if not isinstance(answer, dict) or answer.get("status") != "ok":
         detail = answer.get("error") if isinstance(answer, dict) else ""
-        raise ValueError(f"O Holyrics recusou o pedido. Confira o token e a permissão GetSongs. {detail or ''}".strip())
+        raise ValueError(f"O Holyrics recusou o pedido. Confira o token e a permissão {action}. {detail or ''}".strip())
+    return answer.get("data") or []
+
+
+def songs_from_answer(raw: bytes) -> list:
+    return songs_from_items(answer_data(raw))
+
+
+def songs_from_items(items: list) -> list:
+    """Songs in the ScreenChurch format."""
     songs = []
-    for item in answer.get("data") or []:
+    for item in items:
         title = str(item.get("title") or "").strip()
         texts = _slide_texts(item)
         if not title or not texts or item.get("archived"):
@@ -92,15 +97,15 @@ def only_new(songs: list, known_titles) -> tuple:
 
 
 class HolyricsDialog(QDialog):
-    def __init__(self, parent=None):
+    def __init__(self, parent=None, action="GetSongs", what="as músicas"):
         super().__init__(parent)
-        self.setWindowTitle("Importar músicas do Holyrics")
+        self.setWindowTitle(f"Importar {what} do Holyrics")
         layout = QVBoxLayout(self)
         help_label = QLabel(
             "1. Abra o Holyrics neste computador.\n"
             "2. No menu Arquivo → Configurações → API Server, ligue o servidor.\n"
-            "3. Em \"gerenciar permissões\", crie um token com a permissão GetSongs e cole abaixo.\n\n"
-            "As músicas já cadastradas aqui não são alteradas, e nada muda no Holyrics."
+            f"3. Em \"gerenciar permissões\", crie um token com a permissão {action} e cole abaixo.\n\n"
+            "O que já está cadastrado aqui não é alterado, e nada muda no Holyrics."
         )
         help_label.setWordWrap(True)
         layout.addWidget(help_label)
@@ -117,3 +122,33 @@ class HolyricsDialog(QDialog):
         buttons.rejected.connect(self.reject)
         layout.addWidget(buttons)
         self.token_edit.setFocus()
+
+
+def ask_holyrics(parent, action, body, what):
+    """Ask for the token and bring the list of ``action``; None when cancelled."""
+    from background_tasks import fetch_url_in_background
+
+    dialog = HolyricsDialog(parent, action, what)
+    while dialog.exec_() == QDialog.Accepted:
+        if not dialog.token_edit.text().strip():
+            QMessageBox.information(parent, "Holyrics", "Cole o token criado no Holyrics.")
+            continue
+        raw, _charset = fetch_url_in_background(
+            parent,
+            request_url(dialog.address_edit.text(), dialog.token_edit.text(), action),
+            headers={"Content-Type": "application/json"},
+            timeout=60,
+            title="Holyrics",
+            label=f"Lendo {what} do Holyrics…",
+            data=json.dumps(body).encode("utf-8"),
+        )
+        try:
+            if raw is None:
+                raise ValueError(
+                    f"Não foi possível ler {what}. Confira se o Holyrics está aberto, se o API Server está "
+                    "ligado e se o token e o endereço estão certos."
+                )
+            return answer_data(raw, action)
+        except ValueError as error:
+            QMessageBox.warning(parent, "Holyrics", str(error))
+    return None

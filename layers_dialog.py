@@ -23,7 +23,6 @@ from layers import MAX_VIDEO_LAYERS, clean_options, normalize_layers
 
 VIDEO_FILTER = "Vídeos (" + " ".join(f"*{ext}" for ext in sorted(VIDEO_EXTENSIONS)) + ")"
 DEFAULT_TOP_OPACITY = 0.5
-DEFAULT_FONT_SIZE = 72
 
 
 class LayersDialog(QDialog):
@@ -80,9 +79,11 @@ class LayersDialog(QDialog):
         size_row = QGridLayout()
         size_row.addWidget(QLabel("Tamanho do texto:"), 0, 0)
         self.font_size = QSpinBox()
-        self.font_size.setRange(12, 300)
+        self.font_size.setRange(0, 40)
+        self.font_size.setSpecialValueText("Automático")
+        self.font_size.setSuffix(" % da altura")
         options = self._text.get("options") or {}
-        self.font_size.setValue(int(options.get("font_size") or DEFAULT_FONT_SIZE))
+        self.font_size.setValue(round(float(options.get("size") or 0)))
         size_row.addWidget(self.font_size, 0, 1)
         size_row.setColumnStretch(2, 1)
         layout.addLayout(size_row)
@@ -132,7 +133,8 @@ class LayersDialog(QDialog):
         if not body:
             return {}
         options = clean_options(self._text.get("options"))
-        options["font_size"] = self.font_size.value()
+        options["size"] = self.font_size.value()
+        options.setdefault("theme", "")
         # The arrows go on from the slide or verse, unless it was typed over.
         if body != str(self._text.get("body", "")).strip() or not options.get("_navigation"):
             options.pop("_navigation", None)

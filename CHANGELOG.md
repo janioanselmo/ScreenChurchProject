@@ -7,6 +7,30 @@ Formato: [Keep a Changelog](https://keepachangelog.com/), milestones v40 → v57
 
 ---
 
+## [1.4.0] — 2026-12-29 — Temas e molduras / Themes and frames
+
+### 🇧🇷 PT-BR
+- **Letra maior**: ocupa a tela, com contorno e sombra, e diminui sozinha quando o texto não cabe. Músicas com o visual antigo passam para o novo; cor e caixa escolhidas por você continuam.
+- **Temas e molduras** (menu **Aparência**): oito temas prontos e um editor, com caixa ou faixa atrás da letra, borda, cantos redondos e transparência. Também traz os temas do Holyrics.
+- **Só para o operador**: o público não vê mais o título da música nem o número do slide.
+- **Bíblia**: referência em destaque; versículo longo é dividido em partes, que as setas percorrem.
+- **Miniaturas** na lista de mídias, inclusive dos vídeos.
+- **Passagem suave** de um slide para o outro.
+- **Imagens sem faixas pretas**: o espaço que sobra mostra a própria imagem desfocada.
+- O tamanho da letra agora é em % da altura do telão.
+
+### 🇺🇸 English
+- **Bigger lyrics**: they fill the screen, with outline and shadow, and shrink by themselves when the text does not fit. Songs with the old looks move to the new ones; colors and boxes you chose are kept.
+- **Themes and frames** (**Aparência** menu): eight ready themes and an editor, with a box or band behind the lyrics, border, round corners and transparency. It also brings the themes of Holyrics.
+- **For the operator only**: the audience no longer sees the song title or slide number.
+- **Bible**: highlighted reference; a long verse is split into parts, which the arrows go through.
+- **Thumbnails** in the media list, videos included.
+- **Smooth change** from one slide to the next.
+- **Pictures without black bars**: the space left shows the picture itself, blurred.
+- The size of the lyrics is now a % of the height of the output.
+
+---
+
 ## [1.3.0] — 2026-12-29 — Músicas do Holyrics / Songs from Holyrics
 
 ### 🇧🇷 PT-BR

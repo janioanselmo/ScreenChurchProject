@@ -22,7 +22,7 @@ def server():
         def do_POST(self):
             body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
             self.server.requests.append((self.path, body))
-            good = self.path == "/api/GetSongs?token=abc"
+            good = self.path in ("/api/GetSongs?token=abc", "/api/GetThemes?token=abc")
             answer = {"status": "ok", "data": self.server.songs} if good else {"status": "error", "error": "invalid token"}
             raw = json.dumps(answer).encode("utf-8")
             self.send_response(200)

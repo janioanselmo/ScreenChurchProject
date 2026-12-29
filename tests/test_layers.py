@@ -8,6 +8,7 @@ import layers
 import layers_dialog
 import media_widget
 import pytest
+import text_style
 from PyQt5.QtCore import QEvent, QPoint, QSize, Qt
 from PyQt5.QtGui import QColor, QImage, QKeyEvent
 
@@ -47,15 +48,22 @@ def layer(color, opacity, size=SIZE):
     return video
 
 
-def compose(*video_layers, html=""):
+def compose(*video_layers, spec=""):
     compositor = layers.Compositor([], SIZE, True)
     compositor._layers = list(video_layers)
-    compositor.set_text("telão", html)
-    compositor._rings = {html: compositor._new_ring(html)}
-    for image in compositor._rings[html][0]:
+    compositor.set_text("telão", spec)
+    compositor._rings = {spec: compositor._new_ring(spec)}
+    for image in compositor._rings[spec][0]:
         image.fill(QColor("magenta"))
     compositor.compose()
-    return compositor.images[html]
+    return compositor.images[spec]
+
+
+def band(color):
+    """A text over a band that covers the middle of the picture. The band and not
+    the letters is checked: the offline Qt platform may have no fonts."""
+    theme = {"frame": "full", "fill": 100, "fill_color": color, "padding": 20, "margin": 0, "dim": 50}
+    return text_style.text_spec("letra", "", "x", "", {"theme_data": theme})
 
 
 def near(color, expected):
@@ -76,13 +84,10 @@ def test_nothing_from_the_previous_frame_remains(qapp):
     assert near(narrow.pixelColor(2, 5), (0, 0, 0)) and near(narrow.pixelColor(32, 5), (255, 0, 0))
 
 
-def test_text_goes_over_the_videos(qapp, monkeypatch):
-    monkeypatch.setattr(layers, "TEXT_PADDING", 0)
-    # A table and not letters: the offline Qt platform may have no fonts.
-    image = compose(layer("red", 1), html="<table bgcolor='#ffffff' cellpadding='9'><tr><td></td></tr></table>")
-    veil = 255 - layers.TEXT_VEIL.alpha()
-    assert near(image.pixelColor(62, 1), (veil, 0, 0))
-    assert near(image.pixelColor(8, 8), (255, 255, 255))
+def test_text_goes_over_the_videos(qapp):
+    image = compose(layer("red", 1), spec=band("#ffffff"))
+    assert near(image.pixelColor(62, 1), (127, 0, 0)), "the veil"
+    assert near(image.pixelColor(2, 18), (255, 255, 255))
 
 
 def test_layers_are_cleaned():
@@ -182,7 +187,7 @@ def test_dialog_swaps_and_returns_the_layers(qapp, clips):
     dialog.swap_videos()
     assert dialog.videos() == [{"path": clips[1], "opacity": 0.5}, {"path": clips[0], "opacity": 1.0}]
     text = dialog.text()
-    assert text["body"] == "Oi" and text["options"] == {"text_color": "#ff0", "font_size": layers_dialog.DEFAULT_FONT_SIZE}
+    assert text["body"] == "Oi" and text["options"] == {"text_color": "#ff0", "size": 0, "theme": ""}
     dialog.set_video(0, "")
     dialog.set_video(1, "")
     assert not dialog.ok_button.isEnabled()
@@ -246,7 +251,7 @@ def test_lyrics_go_over_the_videos_and_the_arrows_change_them(qapp, sent):
     arrow(qapp, sent, Qt.Key_Left)
     assert body(live(sent)) == "dois"
     assert live(sent).compositor is videos and not videos._stop.is_set(), "the videos did not restart"
-    assert set(videos.texts()) == {live(sent).layers_view.html}
+    assert set(videos.texts()) == {live(sent).layers_view.spec}
 
 
 def test_bible_goes_over_the_videos_and_the_arrows_change_it(qapp, sent):
@@ -263,7 +268,7 @@ def test_text_in_the_preview_waits_to_be_sent(sent):
     videos = live(sent).compositor
     sent.load_descriptor_to_preview(slide(sent, 1), 0)
     assert body(sent.media_widgets[0]) == "um" and body(live(sent)) == "Santo"
-    assert live(sent).layers_view.html != sent.media_widgets[0].layers_view.html
+    assert live(sent).layers_view.spec != sent.media_widgets[0].layers_view.spec
     assert len(videos.texts()) == 2, "the same videos, with a text for each view"
     sent.send_panel_to_live(0)
     assert body(live(sent)) == "um" and live(sent).compositor is videos
@@ -325,9 +330,9 @@ def test_service_item_goes_over_the_videos_without_reaching_the_output(sent):
 def test_text_case_reaches_the_text_over_the_videos(qapp, sent):
     sent.project_text_descriptor_live(slide(sent, 1), 0)
     sent.apply_text_case_to_kind("letra", "upper")
-    assert ">UM<" in live(sent).layers_view.html
+    assert "\"UM\"" in live(sent).layers_view.spec
     arrow(qapp, sent, Qt.Key_Right)
-    assert ">DOIS<" in live(sent).layers_view.html
+    assert "\"DOIS\"" in live(sent).layers_view.spec
 
 
 def test_dialog_keeps_the_arrows_and_the_videos_when_the_text_is_the_same(sent, monkeypatch):
@@ -343,17 +348,16 @@ def test_dialog_keeps_the_arrows_and_the_videos_when_the_text_is_the_same(sent, 
     assert sent.media_widgets[0].compositor is videos
 
 
-def test_each_view_gets_its_own_text_from_one_composition(qapp, monkeypatch):
-    monkeypatch.setattr(layers, "TEXT_PADDING", 0)
-    white, green = (f"<table bgcolor='{c}' cellpadding='9'><tr><td></td></tr></table>" for c in ("#ffffff", "#00ff00"))
+def test_each_view_gets_its_own_text_from_one_composition(qapp):
+    white, green = band("#ffffff"), band("#00ff00")
     compositor = layers.Compositor([], SIZE, True)
     compositor._layers = [layer("red", 1)]
     compositor.set_text("prévia", white)
     compositor.set_text("telão", green)
     compositor.compose()
-    assert near(compositor.images[white].pixelColor(8, 8), (255, 255, 255))
-    assert near(compositor.images[green].pixelColor(8, 8), (0, 255, 0))
-    assert near(compositor.images[green].pixelColor(62, 1), (255 - layers.TEXT_VEIL.alpha(), 0, 0))
+    assert near(compositor.images[white].pixelColor(2, 18), (255, 255, 255))
+    assert near(compositor.images[green].pixelColor(2, 18), (0, 255, 0))
+    assert near(compositor.images[green].pixelColor(62, 1), (127, 0, 0))
     compositor.set_text("prévia", green)
     compositor.compose()
     assert set(compositor.images) == {green}
@@ -395,7 +399,7 @@ def test_bible_looks_reach_the_text_over_the_videos_and_stay_with_the_arrows(qap
     for _ in range(2):
         text = live(sent).media_descriptor()["text"]
         assert text["options"]["text_color"] == "#ffcc00" and "background_path" not in text["options"]
-        assert "#ffcc00" in live(sent).layers_view.html
+        assert "#ffcc00" in live(sent).layers_view.spec
         arrow(qapp, sent, Qt.Key_Right)
     assert body(live(sent)) == "17. dezessete"
 

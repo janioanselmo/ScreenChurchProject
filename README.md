@@ -101,6 +101,9 @@ song_dialogs.py / library      Músicas (editor + biblioteca/projeção)
 data_storage.py                ScreenChurchData, SQLite, backups
 media_widget.py                painel de imagem/vídeo/texto/camadas
 layers.py                      camadas: mistura dos vídeos e do texto
+text_style.py                  desenho dos textos: tamanho, contorno, sombra, moldura
+themes.py                      temas das letras e da Bíblia
+pictures.py                    passagem suave, imagens sem faixas pretas, miniaturas
 layers_dialog.py               escolha das camadas de uma parte
 projection_window.py           janela real de projeção
 projection_settings_dialog.py  configuração de partes/layouts
@@ -132,6 +135,11 @@ No editor:
 - O vídeo de fundo repete sem parar e continua tocando ao trocar de slide. Precisa do VLC.
 - Salvar ou importar uma música com título já cadastrado pergunta antes de substituir a anterior.
 - Nos `.txt`, as linhas iniciais `Título:`, `Artista:`, `Autor:`, `Tom:`, `BPM:` etc. são lidas como dados, mesmo vazias.
+
+**Temas e molduras** (Aparência → Temas e molduras das letras): fonte, tamanho, cores, contorno, sombra, moldura (caixa, faixa por linha ou faixa de lado a lado, com borda, cantos redondos e transparência), posição e fundo. *Usar em todas as músicas* e *Usar na Bíblia* definem o tema padrão; cada música pode ter outro. O botão *Holyrics* dessa janela traz os temas de lá, com um token com a permissão `GetThemes`.
+
+- A letra usa o tamanho do tema e diminui sozinha quando não cabe. O título e o número do slide só aparecem para o operador.
+- Versículo que ficaria pequeno demais é dividido em partes, e as setas passam por elas antes do próximo.
 
 **Importar do Holyrics** (Letras → Importar do Holyrics): com o Holyrics aberto, ligue nele o *API Server* (Arquivo → Configurações) e crie um token com a permissão `GetSongs`. As músicas entram com a ordem dos slides; as já cadastradas não mudam, e nada muda no Holyrics. O token não é guardado. Fundos, áudios e Bíblias não vêm. Confira se você pode usar cada letra.
 
@@ -301,6 +309,11 @@ In the editor: blank line = new slide, first slide = title + author, the rest = 
 
 The background video repeats and goes on playing from one slide to the next. It needs VLC.
 Saving or importing a song whose title already exists asks before replacing the previous one. In `.txt` files, the first lines `Título:`, `Artista:`, `Autor:`, `Tom:`, `BPM:` etc. are read as metadata, even when empty.
+
+**Themes and frames** (Aparência → Temas e molduras das letras): font, size, colors, outline, shadow, frame (box, band on each line or band from side to side, with border, round corners and transparency), position and background. *Usar em todas as músicas* and *Usar na Bíblia* set the default theme; each song may have another. The *Holyrics* button there brings its themes, with a token with the `GetThemes` permission.
+
+- Lyrics use the size of the theme and shrink by themselves when they do not fit. Only the operator sees the title and the slide number.
+- A verse that would get too small is split into parts, and the arrows go through them before the next verse.
 
 **Import from Holyrics** (Letras → Importar do Holyrics): with Holyrics open, turn on its *API Server* (File → Settings) and create a token with the `GetSongs` permission. Songs come with their slide order; the ones already registered are kept, and nothing changes in Holyrics. The token is not stored. Backgrounds, audio and Bibles are not imported. Make sure you may use each song.
 

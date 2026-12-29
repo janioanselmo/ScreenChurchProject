@@ -71,6 +71,8 @@ from constants import (
 from bible_library import BibleLibraryMixin
 from data_storage import DataStorageMixin
 import layers
+import pictures
+import text_style
 from layers import Compositor, label as layers_label, new_layers_descriptor
 from layers_dialog import LayersDialog
 from media_widget import MediaWidget
@@ -80,6 +82,7 @@ from output_layout import fit_sizes, sizes_with_new_part
 from projection_window import ProjectionWindow
 from song_dialogs import OnlineSongSearchDialog
 from song_library import SongLibraryMixin
+from themes import ThemesMixin
 
 SEND_TEXT = "⬆ Enviar ao telão"
 OUTPUT_TEST_MS = 6000
@@ -110,6 +113,7 @@ class MainWindow(
     DataStorageMixin,
     SongLibraryMixin,
     BibleLibraryMixin,
+    ThemesMixin,
     QMainWindow,
 ):
     """Main operator interface for ScreenChurch."""
@@ -252,6 +256,9 @@ class MainWindow(
         self.add_menu_action(projection_menu, "Blackout", self.toggle_blackout)
         self.add_menu_action(projection_menu, "Limpar telão", self.clear_all_live)
 
+        appearance_menu = menu_bar.addMenu("Aparência")
+        self.add_menu_action(appearance_menu, "Temas e molduras das letras...", self.open_themes)
+
         help_menu = menu_bar.addMenu("Ajuda")
         self.add_menu_action(help_menu, "Atalhos", self.show_shortcuts)
         self.add_menu_action(help_menu, "Manual rápido", self.show_quick_help)
@@ -336,6 +343,8 @@ class MainWindow(
 
         self.media_list = QListWidget()
         self.media_list.itemDoubleClicked.connect(self.load_media_item_to_selected_panel)
+        self.thumbnails = pictures.Thumbnails(self.data_path("thumbnails"), self)
+        self.thumbnails.attach(self.media_list)
         self.media_search = QLineEdit()
         self.media_search.setPlaceholderText("Buscar mídia...")
 
@@ -1044,6 +1053,11 @@ class MainWindow(
         version = self.find_bible_version_by_display_name(navigation.get("version") or descriptor.get("footer"))
         if not version:
             return False
+        part = self.other_bible_part(version, descriptor, navigation, int(step), panel_index)
+        if part is not None:
+            self.replace_live_text_descriptor(panel_index, part)
+            self.show_status_message(part.get("title", "Bíblia"), 1800)
+            return True
         current = self.find_bible_position(
             version,
             navigation.get("book"),
@@ -1058,7 +1072,7 @@ class MainWindow(
             self.show_status_message("Não há mais versículos nesta direção.", 1800)
             return True
         options = dict(descriptor.get("options", {}) or {})
-        new_descriptor = self.build_bible_verse_descriptor(version, next_position, options)
+        new_descriptor = self.build_bible_verse_descriptor(version, next_position, options, panel_index, last_part=int(step) < 0)
         self.replace_live_text_descriptor(panel_index, new_descriptor)
         self.show_status_message(new_descriptor.get("title", "Bíblia"), 1800)
         return True
@@ -1127,28 +1141,66 @@ class MainWindow(
                     verse_index = len(chapters[chapter_index].get("verses", [])) - 1 if chapters else -1
         return None
 
-    def build_bible_verse_descriptor(self, version, position, base_options=None):
+    def build_bible_verse_descriptor(self, version, position, base_options=None, panel_index=0, last_part=False):
         book = version["books"][position["book_index"]]
         chapter = book["chapters"][position["chapter_index"]]
         verse = chapter["verses"][position["verse_index"]]
-        verse_number = int(verse.get("number", 1))
-        reference = f"{book.get('name')} {chapter.get('number')}:{verse_number}"
-        options = dict(base_options or {})
+        return self.bible_descriptor(
+            version.get("name", "Bíblia"), book, chapter, [verse], base_options, panel_index, -1 if last_part else 0
+        )
+
+    def bible_descriptor(self, version_name, book, chapter, verses, base_options=None, panel_index=0, part=0):
+        """One or more verses. What does not fit in a readable size is shown in
+        parts, and the arrows go through them before the next verse."""
+        verses = sorted(verses, key=lambda verse: int(verse.get("number", 0)))
+        first, last = int(verses[0].get("number", 0)), int(verses[-1].get("number", 0))
+        reference = f"{book.get('name')} {chapter.get('number')}:{first}" + (f"-{last}" if last != first else "")
+        options = {key: value for key, value in (base_options or {}).items() if key != "_navigation"}
+        sizes = self.panel_sizes()
+        parts = text_style.split_body(
+            reference,
+            "\n".join(f"{verse.get('number')}. {verse.get('text', '')}" for verse in verses),
+            version_name,
+            options,
+            sizes[panel_index] if 0 <= panel_index < len(sizes) else (DEFAULT_PANEL_WIDTH, DEFAULT_PANEL_HEIGHT),
+        )
+        part = min(part, len(parts) - 1) if part >= 0 else len(parts) - 1
         options["_navigation"] = {
             "type": "bible",
-            "version": version.get("name"),
+            "version": version_name,
             "book": book.get("name"),
             "chapter": int(chapter.get("number", 1)),
-            "verse": verse_number,
+            "verse": first,
+            "last_verse": last,
+            "part": part,
+            "parts": len(parts),
         }
         return {
             "type": "text",
             "kind": "bíblia",
-            "title": reference,
-            "body": f"{verse_number}. {verse.get('text', '')}",
-            "footer": version.get("name", "Bíblia"),
+            "title": reference + (f" ({part + 1}/{len(parts)})" if len(parts) > 1 else ""),
+            "body": parts[part],
+            "footer": version_name,
             "options": options,
         }
+
+    def other_bible_part(self, version, descriptor, navigation, step, panel_index):
+        """Next or previous part of the same verses; None when there is no other."""
+        part = int(navigation.get("part", 0) or 0) + step
+        if not 0 <= part < int(navigation.get("parts", 1) or 1):
+            return None
+        position = self.find_bible_position(
+            version, navigation.get("book"), navigation.get("chapter"), navigation.get("verse")
+        )
+        if position is None:
+            return None
+        book = version["books"][position["book_index"]]
+        chapter = book["chapters"][position["chapter_index"]]
+        last = int(navigation.get("last_verse", navigation.get("verse")))
+        verses = [v for v in chapter["verses"] if int(navigation["verse"]) <= int(v.get("number", 0)) <= last]
+        return self.bible_descriptor(
+            version.get("name", "Bíblia"), book, chapter, verses, descriptor.get("options"), panel_index, part
+        )
 
     def project_text_descriptor_live(self, descriptor, panel_index, message="Texto projetado."):
         """Project a song or Bible text descriptor and arm keyboard navigation.
@@ -2306,7 +2358,9 @@ class MainWindow(
             item = QListWidgetItem(label)
             item.setToolTip(path)
             item.setData(Qt.UserRole, path)
+            item.setIcon(self.thumbnails.icon(path))
             self.media_list.addItem(item)
+        self.thumbnails.refresh()
 
     def selected_media_path(self):
         item = self.media_list.currentItem()
@@ -2865,6 +2919,7 @@ class MainWindow(
         self.save_session()
         self.save_local_libraries()
         self.projection_window.close()
+        self.thumbnails.close()
         # Release VLC native resources held by each preview and projection
         # panel. Without this, exiting the app leaks vlc.Instance + 2 players
         # per panel (up to 24 instances in a session with the max layout).

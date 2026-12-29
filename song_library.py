@@ -10,7 +10,9 @@ from PyQt5.QtWidgets import (
     QDialog,
 )
 
+import text_style
 from song_dialogs import OnlineSongSearchDialog, SongEditorDialog
+from themes import SONGS
 
 
 class SongLibraryMixin:
@@ -328,13 +330,13 @@ class SongLibraryMixin:
         background_type = background.get("type", "none") if isinstance(background, dict) else "none"
         background_path = background.get("path", "") if isinstance(background, dict) else ""
 
-        song_style = dict(song.get("style") or {})
-        options = dict(song_style)
+        options = text_style.clean_adjustments(song.get("style"))
         if isinstance(base_options, dict):
             options.update({k: v for k, v in base_options.items() if k != "_navigation"})
         options.update(
             {
                 "text_case": self.song_text_case if self.song_text_case != "normal" else options.get("text_case", "normal"),
+                "theme_data": self.themes.theme(options.get("theme", ""), SONGS),
                 "background_type": background_type,
                 "background_path": background_path,
                 "_navigation": {
@@ -461,16 +463,6 @@ class SongLibraryMixin:
                 }
             )
 
-        style = song.get("style") if isinstance(song.get("style"), dict) else {}
-        normalized_style = {
-            "text_case": str(style.get("text_case", "normal") or "normal"),
-            "alignment": str(style.get("alignment", "center") or "center"),
-            "font_size": int(style.get("font_size", 28) or 28),
-            "text_color": str(style.get("text_color", "#ffffff") or "#ffffff"),
-            "text_box_enabled": bool(style.get("text_box_enabled", True)),
-            "text_box_color": str(style.get("text_box_color", "#000000") or "#000000"),
-        }
-
         return {
             "title": title,
             "artist": normalized_base["artist"],
@@ -481,7 +473,7 @@ class SongLibraryMixin:
             "copyright": str(song.get("copyright") or "").strip(),
             "lyrics": raw_lyrics,
             "default_background": song.get("default_background"),
-            "style": normalized_style,
+            "style": text_style.clean_adjustments(song.get("style")),
             "sections": sections,
         }
 
@@ -673,39 +665,17 @@ class SongLibraryMixin:
             QMessageBox.information(self, "Importação", "Nenhuma música válida foi encontrada nos arquivos TXT.")
 
     def import_songs_holyrics(self):
-        from background_tasks import fetch_url_in_background
         import holyrics_import
 
-        dialog = holyrics_import.HolyricsDialog(self)
-        while dialog.exec_() == QDialog.Accepted:
-            if not dialog.token_edit.text().strip():
-                QMessageBox.information(self, "Holyrics", "Cole o token criado no Holyrics.")
-                continue
-            raw, _charset = fetch_url_in_background(
-                self,
-                holyrics_import.request_url(dialog.address_edit.text(), dialog.token_edit.text()),
-                headers={"Content-Type": "application/json"},
-                timeout=60,
-                title="Holyrics",
-                label="Lendo as músicas do Holyrics…",
-                data=holyrics_import.request_body(),
-            )
-            try:
-                if raw is None:
-                    raise ValueError(
-                        "Não foi possível ler as músicas. Confira se o Holyrics está aberto, se o API Server está "
-                        "ligado e se o token e o endereço estão certos."
-                    )
-                songs = holyrics_import.songs_from_answer(raw)
-            except ValueError as error:
-                QMessageBox.warning(self, "Holyrics", str(error))
-                continue
-            new, existing = holyrics_import.only_new(songs, [song.get("title", "") for song in self.songs])
-            imported = self.upsert_imported_songs(new) if new else 0
-            QMessageBox.information(
-                self, "Holyrics", f"Músicas importadas: {imported or 0}.\nJá cadastradas, sem alteração: {existing}."
-            )
+        items = holyrics_import.ask_holyrics(self, "GetSongs", {"fields": holyrics_import.FIELDS}, "as músicas")
+        if items is None:
             return
+        songs = holyrics_import.songs_from_items(items)
+        new, existing = holyrics_import.only_new(songs, [song.get("title", "") for song in self.songs])
+        imported = self.upsert_imported_songs(new) if new else 0
+        QMessageBox.information(
+            self, "Holyrics", f"Músicas importadas: {imported or 0}.\nJá cadastradas, sem alteração: {existing}."
+        )
 
     def export_current_song_txt(self):
         song = self.current_song_data_from_form()

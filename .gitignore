@@ -62,3 +62,5 @@ ScreenChurchData/media/videos/*
 
 # Presets hold paths of the computer
 *.scpreset.json
+ScreenChurchData/thumbnails/
+ScreenChurchData/themes/*.json

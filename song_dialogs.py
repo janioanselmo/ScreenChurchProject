@@ -6,7 +6,7 @@ import webbrowser
 from html import unescape as html_unescape_std
 
 from PyQt5.QtCore import Qt, QSize
-from PyQt5.QtGui import QColor, QFont, QIcon, QPainter, QPixmap
+from PyQt5.QtGui import QColor, QFont, QIcon, QImage, QPainter
 from PyQt5.QtWidgets import (
     QApplication,
     QCheckBox,
@@ -17,7 +17,6 @@ from PyQt5.QtWidgets import (
     QFormLayout,
     QGroupBox,
     QHBoxLayout,
-    QInputDialog,
     QLabel,
     QLineEdit,
     QListWidget,
@@ -31,7 +30,9 @@ from PyQt5.QtWidgets import (
     QWidget,
 )
 
-from constants import IMAGE_EXTENSIONS, VIDEO_EXTENSIONS
+import text_style
+from constants import VIDEO_EXTENSIONS
+from themes import fill_theme_combo, sample
 
 class OnlineSongSearchDialog(QDialog):
     """Assisted online song search.
@@ -635,15 +636,6 @@ class OnlineSongSearchDialog(QDialog):
 class SongEditorDialog(QDialog):
     """Visual song editor: plain text on the left and live slide previews."""
 
-    DEFAULT_STYLE = {
-        "text_case": "normal",
-        "alignment": "center",
-        "font_size": 28,
-        "text_color": "#ffffff",
-        "text_box_enabled": True,
-        "text_box_color": "#000000",
-    }
-
     def __init__(self, parent=None, song=None):
         super().__init__(parent)
         self.setWindowTitle("Editar música")
@@ -651,10 +643,13 @@ class SongEditorDialog(QDialog):
         self.song = dict(song or {})
         self.default_background = self.song.get("default_background") or None
         self.slide_backgrounds = []
-        self.style = dict(self.DEFAULT_STYLE)
-        self.style.update(self.song.get("style") or {})
-        self._selected_text_color = self.style.get("text_color", "#ffffff")
-        self._selected_box_color = self.style.get("text_box_color", "#000000")
+        self._pictures = {}
+        self._awaited = ""
+        if hasattr(parent, "thumbnails"):
+            parent.thumbnails.ready.connect(self._thumbnail_ready)
+        self.style = text_style.clean_adjustments(self.song.get("style"))
+        self._selected_text_color = self.style["text_color"]
+        self._selected_box_color = self.style["text_box_color"]
         self._build_ui()
         self._load_song(self.song)
         self._apply_style_to_controls()
@@ -738,11 +733,27 @@ class SongEditorDialog(QDialog):
             toolbar.addSpacing(8)
 
         self.font_size_spin = QSpinBox()
-        self.font_size_spin.setRange(12, 72)
-        self.font_size_spin.setFixedWidth(68)
-        self.font_size_spin.setToolTip("Tamanho da fonte")
+        self.font_size_spin.setRange(0, 40)
+        self.font_size_spin.setSpecialValueText("Auto")
+        self.font_size_spin.setSuffix(" %")
+        self.font_size_spin.setFixedWidth(82)
+        self.font_size_spin.setToolTip("Tamanho máximo da letra, em % da altura do telão. Auto = o do tema. Diminui sozinho quando não cabe.")
         toolbar.addWidget(self.font_size_spin)
         toolbar.addStretch(1)
+
+        theme_row = QHBoxLayout()
+        self.theme_combo = QComboBox()
+        self.theme_combo.setMinimumWidth(260)
+        self.theme_combo.setToolTip("Fonte, cores, moldura e fundo prontos. Escolher um tema desfaz os ajustes desta música.")
+        self.theme_combo.currentIndexChanged.connect(self._theme_chosen)
+        self.edit_themes_btn = QPushButton("🖌 Temas…")
+        self.edit_themes_btn.setToolTip("Criar e mudar temas e molduras")
+        self.edit_themes_btn.clicked.connect(self._edit_themes)
+        theme_row.addWidget(QLabel("Tema:"))
+        theme_row.addWidget(self.theme_combo)
+        theme_row.addWidget(self.edit_themes_btn)
+        theme_row.addStretch(1)
+        root.addLayout(theme_row)
         root.addLayout(toolbar)
 
         self.save_btn.clicked.connect(self._accept_if_valid)
@@ -750,8 +761,8 @@ class SongEditorDialog(QDialog):
         self.align_center_btn.clicked.connect(lambda: self._set_alignment("center"))
         self.align_justify_btn.clicked.connect(lambda: self._set_alignment("justify"))
         self.case_btn.clicked.connect(self._cycle_text_case)
-        self.font_smaller_btn.clicked.connect(lambda: self.font_size_spin.setValue(self.font_size_spin.value() - 2))
-        self.font_larger_btn.clicked.connect(lambda: self.font_size_spin.setValue(self.font_size_spin.value() + 2))
+        self.font_smaller_btn.clicked.connect(lambda: self._change_size(-1))
+        self.font_larger_btn.clicked.connect(lambda: self._change_size(1))
         self.text_color_btn.clicked.connect(self._choose_text_color)
         self.text_box_btn.clicked.connect(self._toggle_text_box)
         self.text_box_color_btn.clicked.connect(self._choose_text_box_color)
@@ -897,9 +908,10 @@ class SongEditorDialog(QDialog):
 
     def _apply_style_to_controls(self):
         self.font_size_spin.blockSignals(True)
-        self.font_size_spin.setValue(int(self.style.get("font_size", 28)))
+        self.font_size_spin.setValue(round(self.style["size"]))
         self.font_size_spin.blockSignals(False)
-        self.text_box_btn.setChecked(bool(self.style.get("text_box_enabled", True)))
+        self.text_box_btn.setChecked(self.style["text_box_enabled"])
+        self._fill_themes()
         self._refresh_case_button()
         self._refresh_alignment_buttons()
         self._refresh_color_button_styles()
@@ -920,11 +932,46 @@ class SongEditorDialog(QDialog):
         return blocks
 
     def _current_style(self):
-        self.style["font_size"] = int(self.font_size_spin.value())
+        self.style["size"] = self.font_size_spin.value()
         self.style["text_box_enabled"] = bool(self.text_box_btn.isChecked())
         self.style["text_color"] = self._selected_text_color
         self.style["text_box_color"] = self._selected_box_color
         return dict(self.style)
+
+    def _thumbnail_ready(self, path, _image):
+        if path == self._awaited:
+            self._awaited = ""
+            self._refresh_slides()
+
+    def _library(self):
+        return getattr(self.parent(), "themes", None)
+
+    def _theme_data(self):
+        library = self._library()
+        return library.theme(self.style["theme"]) if library else {}
+
+    def _fill_themes(self):
+        library = self._library()
+        self.theme_combo.setEnabled(library is not None)
+        self.edit_themes_btn.setEnabled(library is not None)
+        if library is not None:
+            fill_theme_combo(self.theme_combo, library, self.style["theme"])
+
+    def _theme_chosen(self, _index):
+        self.style = dict(text_style.NO_ADJUSTMENTS, theme=self.theme_combo.currentData() or "")
+        self._selected_text_color = self.style["text_color"]
+        self._selected_box_color = self.style["text_box_color"]
+        self._apply_style_to_controls()
+        self._refresh_slides()
+
+    def _edit_themes(self):
+        self.parent().open_themes(self.style["theme"])
+        self._fill_themes()
+        self._refresh_slides()
+
+    def _change_size(self, step):
+        current = self.font_size_spin.value() or round(text_style.look_of(dict(self.style, theme_data=self._theme_data()))["size"])
+        self.font_size_spin.setValue(max(3, current + step))
 
     def _style_changed(self):
         self._current_style()
@@ -934,7 +981,8 @@ class SongEditorDialog(QDialog):
         self._refresh_slides()
 
     def _set_alignment(self, alignment):
-        self.style["alignment"] = alignment
+        # Pressed again, it goes back to the alignment of the theme.
+        self.style["alignment"] = "" if self.style["alignment"] == alignment else alignment
         self._style_changed()
 
     def _cycle_text_case(self):
@@ -948,7 +996,7 @@ class SongEditorDialog(QDialog):
         self._style_changed()
 
     def _choose_text_color(self):
-        color = QColorDialog.getColor(QColor(self._selected_text_color), self, "Cor da letra")
+        color = QColorDialog.getColor(QColor(self._selected_text_color or "#ffffff"), self, "Cor da letra")
         if color.isValid():
             self._selected_text_color = color.name()
             self._style_changed()
@@ -975,7 +1023,7 @@ class SongEditorDialog(QDialog):
         self.case_btn.setText(labels.get(mode, "Aa Normal"))
 
     def _refresh_alignment_buttons(self):
-        alignment = self.style.get("alignment", "center")
+        alignment = self.style["alignment"]
         for value, button in [
             ("left", self.align_left_btn),
             ("center", self.align_center_btn),
@@ -986,7 +1034,7 @@ class SongEditorDialog(QDialog):
 
     def _refresh_color_button_styles(self):
         self.text_color_btn.setToolTip(
-            f"Cor da letra: {self._selected_text_color}"
+            f"Cor da letra: {self._selected_text_color or 'a do tema'}"
         )
         self.text_box_color_btn.setToolTip(
             f"Cor da caixa atrás da letra: {self._selected_box_color}"
@@ -995,15 +1043,6 @@ class SongEditorDialog(QDialog):
         # color is shown in the tooltip to avoid confusing colored frames.
         self.text_color_btn.setStyleSheet("")
         self.text_box_color_btn.setStyleSheet("")
-
-    def _format_text_for_preview(self, text):
-        mode = self.style.get("text_case", "normal")
-        value = str(text or "")
-        if mode == "upper":
-            return value.upper()
-        if mode == "lower":
-            return value.lower()
-        return value
 
     def _path_for_preview(self, path):
         if not path:
@@ -1026,68 +1065,30 @@ class SongEditorDialog(QDialog):
         return None
 
     def _make_slide_pixmap(self, text, index):
-        width, height = 275, 155
-        pixmap = QPixmap(width, height)
-        pixmap.fill(QColor("#b01795"))
-        painter = QPainter(pixmap)
-        painter.setRenderHint(QPainter.Antialiasing)
-
-        background = self._slide_background(index)
-        if isinstance(background, dict) and background.get("path"):
-            path = self._path_for_preview(background.get("path"))
-            if background.get("type") == "image" and os.path.isfile(path):
-                bg = QPixmap(path)
-                if not bg.isNull():
-                    painter.drawPixmap(0, 0, bg.scaled(width, height, Qt.KeepAspectRatioByExpanding, Qt.SmoothTransformation))
-                else:
-                    self._paint_gradient_placeholder(painter, width, height)
-            elif background.get("type") == "video":
-                self._paint_gradient_placeholder(painter, width, height)
-                painter.setPen(QColor("#ffffff"))
-                painter.setFont(QFont("Arial", 12, QFont.Bold))
-                painter.drawText(8, 20, "🎞 vídeo")
-            else:
-                self._paint_gradient_placeholder(painter, width, height)
-        else:
-            self._paint_gradient_placeholder(painter, width, height)
-
-        painter.setPen(QColor("#ffffff"))
-        painter.setFont(QFont("Arial", 10, QFont.Bold))
-        painter.drawText(8, 18, f"Slide {index + 1}")
-
-        lines = [line.strip() for line in self._format_text_for_preview(text).splitlines() if line.strip()]
-        if len(lines) > 4:
-            lines = lines[:4] + ["..."]
-        font_size = max(9, min(24, int(self.style.get("font_size", 28)) // 2))
-        painter.setFont(QFont("Arial", font_size, QFont.Bold))
-        metrics = painter.fontMetrics()
-        line_height = metrics.height() + 2
-        block_height = max(line_height, line_height * max(1, len(lines)))
-        y = int((height - block_height) / 2)
-        alignment = self.style.get("alignment", "center")
-        for line in lines or [""]:
-            text_width = metrics.horizontalAdvance(line)
-            if alignment == "left":
-                x = 34
-            elif alignment == "justify":
-                x = max(18, int((width - text_width) / 2))
-            else:
-                x = max(18, int((width - text_width) / 2))
-            if self.style.get("text_box_enabled", True) and line:
-                box_color = QColor(self._selected_box_color)
-                box_color.setAlpha(210)
-                painter.fillRect(max(8, x - 10), y - 3, min(width - 16, text_width + 20), line_height + 2, box_color)
-            painter.setPen(QColor(self._selected_text_color))
-            painter.drawText(x, y + metrics.ascent(), line)
-            y += line_height
-
-        painter.end()
+        """The slide as the audience will see it."""
+        theme = self._theme_data()
+        background = self._slide_background(index) or {}
+        path = self._path_for_preview(background.get("path") or theme.get("background", ""))
+        is_video = os.path.splitext(path)[1].lower() in VIDEO_EXTENSIONS
+        picture = None
+        thumbnails = getattr(self.parent(), "thumbnails", None)
+        if is_video and thumbnails and os.path.isfile(path):
+            picture = thumbnails.picture(path)
+            if picture is None:
+                self._awaited = path
+        elif path and not is_video:
+            picture = self._pictures.get(path)
+            if picture is None:
+                picture = self._pictures[path] = QImage(path).scaled(550, 310, Qt.KeepAspectRatioByExpanding, Qt.SmoothTransformation)
+        pixmap = sample(QSize(275, 155), text, dict(self.style, theme_data=theme), picture)
+        if is_video:
+            painter = QPainter(pixmap)
+            painter.fillRect(4, 4, 62, 20, QColor(0, 0, 0, 150))
+            painter.setPen(QColor("#ffffff"))
+            painter.setFont(QFont("Segoe UI", 9))
+            painter.drawText(8, 19, "🎞 vídeo")
+            painter.end()
         return pixmap
-
-    def _paint_gradient_placeholder(self, painter, width, height):
-        painter.fillRect(0, 0, width, height, QColor("#b01795"))
-        painter.fillRect(0, int(height * 0.62), width, int(height * 0.38), QColor("#4b2fd1"))
-        painter.fillRect(0, 0, width, height, QColor(40, 40, 40, 35))
 
     def _refresh_slides(self):
         current = max(self.slide_list.currentRow(), 0) if hasattr(self, "slide_list") else 0
