@@ -129,6 +129,7 @@ No editor:
 - Linha em branco = novo slide.
 - Primeiro slide = título + autor; demais = letra.
 - Caixa, alinhamento, fonte, cor, caixa de texto e fundo (por música ou por slide) são persistidos no SQLite.
+- O vídeo de fundo repete sem parar e continua tocando ao trocar de slide. Precisa do VLC.
 - Salvar ou importar uma música com título já cadastrado pergunta antes de substituir a anterior.
 - Nos `.txt`, as linhas iniciais `Título:`, `Artista:`, `Autor:`, `Tom:`, `BPM:` etc. são lidas como dados, mesmo vazias.
 
@@ -296,6 +297,7 @@ Place `.txt` or `.json` in `ScreenChurchData/songs/` and use **File → Refresh 
 
 In the editor: blank line = new slide, first slide = title + author, the rest = lyrics. Case, alignment, font, color, text-box and backgrounds (per song or per slide) are persisted in SQLite.
 
+The background video repeats and goes on playing from one slide to the next. It needs VLC.
 Saving or importing a song whose title already exists asks before replacing the previous one. In `.txt` files, the first lines `Título:`, `Artista:`, `Autor:`, `Tom:`, `BPM:` etc. are read as metadata, even when empty.
 
 **Online search** (Lyrics → Search songs online): query by title/artist/lyrics, load into the editor (double-click or ⬇ Load). The 📋 paste-clipboard button blocks file paths, URLs and logs from being imported as lyrics.

@@ -20,7 +20,6 @@ except (ImportError, OSError):
     vlc = None
 
 import layers
-from error_handler import log_warning
 
 from constants import (
     DEFAULT_PANEL_HEIGHT,
@@ -57,7 +56,7 @@ class MediaWidget(QWidget):
         self.current_text_options = {}
         self.text_background_path = ""
         self.text_background_type = "none"
-        self.bg_vlc_player = None
+        self.text_background_compositor = None
         self.panel_width = DEFAULT_PANEL_WIDTH
         self.panel_height = DEFAULT_PANEL_HEIGHT
         self.loop_enabled = True
@@ -113,8 +112,8 @@ class MediaWidget(QWidget):
         self.text_background_image.setStyleSheet("background-color: #050505;")
         self.text_background_stack.addWidget(self.text_background_image)
 
-        self.text_background_video = QWidget(self.text_page)
-        self.text_background_video.setStyleSheet("background-color: #050505;")
+        # Painted by Qt: a video window of VLC would be covered by the text label.
+        self.text_background_video = layers.LayersView(self.text_page)
         self.text_background_stack.addWidget(self.text_background_video)
 
         text_layout.addWidget(self.text_background_stack, 0, 0)
@@ -178,7 +177,6 @@ class MediaWidget(QWidget):
                 "--quiet", "--no-video-title-show", "--no-snapshot-preview"
             )
             self.vlc_player = self.vlc_instance.media_player_new()
-            self.bg_vlc_player = self.vlc_instance.media_player_new()
             self._vlc_available = True
         except Exception:
             self.vlc_instance = None
@@ -230,7 +228,8 @@ class MediaWidget(QWidget):
         return True
 
     def load_text(self, title, body, footer="", kind="text", options=None):
-        self.stop_all_video()
+        # The same background goes on playing from one slide to the next.
+        self.stop_all_video(keep_text_background=True)
         self.current_path = ""
         self.current_type = "text"
         self.current_backend = ""
@@ -388,7 +387,6 @@ class MediaWidget(QWidget):
         self.notify_status_changed()
 
     def apply_text_background(self):
-        self.stop_text_background_video()
         background_type = self.current_text_options.get("background_type", "none")
         background_path = self.current_text_options.get("background_path", "")
         self.text_background_type = background_type
@@ -403,54 +401,39 @@ class MediaWidget(QWidget):
                     Qt.KeepAspectRatioByExpanding,
                     Qt.SmoothTransformation,
                 )
+                self.stop_text_background_video()
                 self.text_background_image.setPixmap(scaled)
                 self.text_background_stack.setCurrentWidget(self.text_background_image)
                 return
 
         if background_type == "video" and background_path and os.path.isfile(background_path):
-            if self._vlc_available and self.bg_vlc_player:
-                try:
-                    self._attach_vlc_to_text_background()
-                    abs_path = os.path.abspath(background_path)
-                    media = (
-                        self.vlc_instance.media_new_path(abs_path)
-                        if hasattr(self.vlc_instance, "media_new_path")
-                        else self.vlc_instance.media_new(abs_path)
-                    )
-                    if media is None:
-                        raise RuntimeError("VLC não retornou mídia para o fundo.")
-                    media.add_option(":no-audio")
-                    self.bg_vlc_player.set_media(media)
-                    self.text_background_stack.setCurrentWidget(self.text_background_video)
-                    QTimer.singleShot(100, self.bg_vlc_player.play)
-                    return
-                except Exception as exc:
-                    # The text background widget has no mediaError signal wired
-                    # to the operator UI. Without this log line, a broken video
-                    # background would silently fall through to a plain black
-                    # surface with no clue to the operator.
-                    log_warning(
-                        f"Falha ao tocar fundo de texto da parte {self.panel_number} "
-                        f"({background_path}): {exc}"
-                    )
+            if layers.available():
+                self.play_text_background_video(os.path.abspath(background_path))
+                return
 
+        self.stop_text_background_video()
         self.text_background_image.clear()
         self.text_background_stack.setCurrentWidget(self.text_plain_background)
 
-    def _attach_vlc_to_text_background(self):
-        if not self.bg_vlc_player:
-            return
-        window_id = int(self.text_background_video.winId())
-        if sys.platform.startswith("win"):
-            self.bg_vlc_player.set_hwnd(window_id)
-        elif sys.platform == "darwin":
-            self.bg_vlc_player.set_nsobject(window_id)
-        else:
-            self.bg_vlc_player.set_xwindow(window_id)
+    def play_text_background_video(self, path):
+        """Video behind the text, always repeating, shared by preview and output."""
+        size = QSize(*(self.output_size or (self.panel_width, self.panel_height)))
+        descriptor = {"uid": f"text-background:{path}", "videos": [{"path": path, "opacity": 1.0}]}
+        # Before letting the old one go: it may be the same, and must not restart.
+        compositor = layers.Compositor.acquire(descriptor, size)
+        self.stop_text_background_video()
+        self.text_background_compositor = compositor
+        compositor.failed.connect(self.mediaError)
+        self.text_background_video.set_compositor(compositor)
+        self.text_background_stack.setCurrentWidget(self.text_background_video)
 
     def stop_text_background_video(self):
-        if self.bg_vlc_player:
-            self.bg_vlc_player.stop()
+        if self.text_background_compositor is None:
+            return
+        self.text_background_video.set_compositor(None)
+        self.text_background_compositor.failed.disconnect(self.mediaError)
+        self.text_background_compositor.release()
+        self.text_background_compositor = None
 
     def cleanup(self):
         """Release native VLC resources held by this widget.
@@ -468,24 +451,19 @@ class MediaWidget(QWidget):
                 pass
 
         self.release_layers()
+        self.stop_text_background_video()
         try:
             self.media_player.stop()
         except (AttributeError, RuntimeError):
             pass
 
-        for attr in ("vlc_player", "bg_vlc_player"):
-            player = getattr(self, attr, None)
-            if player is None:
-                continue
-            try:
-                player.stop()
-            except Exception:
-                pass
-            try:
-                player.release()
-            except Exception:
-                pass
-            setattr(self, attr, None)
+        if self.vlc_player is not None:
+            for finish in (self.vlc_player.stop, self.vlc_player.release):
+                try:
+                    finish()
+                except Exception:
+                    pass
+            self.vlc_player = None
 
         if self.vlc_instance is not None:
             try:
@@ -762,12 +740,13 @@ class MediaWidget(QWidget):
             return
         self.media_player.stop()
 
-    def stop_all_video(self):
+    def stop_all_video(self, keep_text_background=False):
         self.media_player.stop()
         self.media_player.setMedia(QMediaContent())
         if self.vlc_player:
             self.vlc_player.stop()
-        self.stop_text_background_video()
+        if not keep_text_background:
+            self.stop_text_background_video()
         self.release_layers()
 
     def seek_relative(self, delta_ms):
@@ -946,15 +925,6 @@ class MediaWidget(QWidget):
         player.play()
 
     def poll_video_status(self):
-        if self.current_type == "text":
-            if (
-                vlc
-                and self.bg_vlc_player
-                and self.text_background_type == "video"
-                and self.bg_vlc_player.get_state() == vlc.State.Ended
-            ):
-                self._restart_vlc_player(self.bg_vlc_player)
-            return
         if self.current_type == "layers":
             self.notify_status_changed()
             return

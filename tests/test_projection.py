@@ -147,7 +147,7 @@ def vlc_widget(qapp, monkeypatch):
     widget = media_widget.MediaWidget(1)
     monkeypatch.setattr(media_widget, "vlc", SimpleNamespace(State=State))
     widget.status_timer.stop()
-    widget.vlc_player, widget.bg_vlc_player = FakePlayer(), FakePlayer()
+    widget.vlc_player = FakePlayer()
     widget.current_type = widget.current_backend = "video"
     widget.current_backend = "vlc"
     yield widget
@@ -163,13 +163,6 @@ def test_video_loops_at_the_end(vlc_widget):
     vlc_widget.set_loop_enabled(True)
     vlc_widget.poll_video_status()
     assert vlc_widget.vlc_player.state == "playing"
-
-
-def test_text_background_video_loops(vlc_widget):
-    vlc_widget.current_type, vlc_widget.text_background_type = "text", "video"
-    vlc_widget.bg_vlc_player.state = "ended"
-    vlc_widget.poll_video_status()
-    assert vlc_widget.bg_vlc_player.state == "playing"
 
 
 def test_pause_twice_stays_paused(vlc_widget):

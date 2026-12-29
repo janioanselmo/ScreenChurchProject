@@ -6,6 +6,7 @@ import threading
 
 import layers
 import layers_dialog
+import media_widget
 import pytest
 from PyQt5.QtCore import QEvent, QPoint, QSize, Qt
 from PyQt5.QtGui import QColor, QImage, QKeyEvent
@@ -397,3 +398,42 @@ def test_bible_looks_reach_the_text_over_the_videos_and_stay_with_the_arrows(qap
         assert "#ffcc00" in live(sent).layers_view.html
         arrow(qapp, sent, Qt.Key_Right)
     assert body(live(sent)) == "17. dezessete"
+
+
+# --- Video behind a song or Bible text --------------------------------------
+def test_text_does_not_cover_its_video_background(qapp, fake_vlc, clips):
+    """VLC used to draw in a window of its own, below the opaque one of the text."""
+    widget = media_widget.MediaWidget(1, show_overlay=False)
+    widget.set_panel_size(320, 180)
+    widget.load_text("", "verso", options={"background_type": "video", "background_path": clips[0]})
+    view = widget.text_background_stack.currentWidget()
+    frame = QImage(QSize(320, 180), QImage.Format_RGB32)
+    frame.fill(QColor("red"))
+    view.compositor.images = {"": frame}
+    widget.resize(320, 180)
+    widget.show()
+    qapp.processEvents()
+    color = widget.grab().toImage().pixelColor(5, 5).getRgb()
+    assert color[0] > 100 and color[1] < 10  # red under the veil
+    widget.cleanup()
+    widget.deleteLater()
+
+
+def test_text_background_video_goes_on_between_slides(qapp, fake_vlc, clips):
+    options = {"background_type": "video", "background_path": clips[0]}
+    preview, output = media_widget.MediaWidget(1), media_widget.MediaWidget(1, show_overlay=False)
+    output.set_panel_size(640, 360)
+    preview.set_panel_size(320, 180)
+    preview.output_size = (640, 360)
+    preview.load_text("", "um", options=options)
+    output.load_text("", "um", options=options)
+    first = output.text_background_compositor
+    assert first is preview.text_background_compositor and first.loop
+    output.load_text("", "dois", options=options)
+    assert output.text_background_compositor is first and first.users == 2
+    output.load_text("", "sem fundo")
+    preview.clear_media()
+    assert first.users == 0 and output.text_background_compositor is None
+    for widget in (preview, output):
+        widget.cleanup()
+        widget.deleteLater()
