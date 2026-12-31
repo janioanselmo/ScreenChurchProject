@@ -141,6 +141,45 @@ def test_blackout_with_arrows_and_explicit_projection(live, qapp):
     assert not targets(live)[0].blackout_enabled
 
 
+def dark(window):
+    return [target.blackout_enabled for target in targets(window)]
+
+
+def test_f8_darkens_again_after_a_slide_was_shown(live, qapp):
+    live.save_song_data({"title": "S", "lyrics": "um\n\ndois"})
+    descriptor = live.build_song_section_descriptor(live.songs[0], 1)
+    live.toggle_blackout()
+    assert dark(live) == [True, True] and "Mostrar" in live.blackout_button.text()
+    live.project_text_descriptor_live(descriptor, 0)
+    assert dark(live) == [False, True] and "Blackout" in live.blackout_button.text()
+    live.toggle_blackout()
+    assert dark(live) == [True, True] and "Mostrar" in live.blackout_button.text()
+    live.toggle_blackout()
+    assert dark(live) == [False, False] and "Blackout" in live.blackout_button.text()
+
+
+def test_f8_with_a_single_part(window, qapp):
+    window.apply_panel_sizes([(200, 200)])
+    window.toggle_fullscreen()
+    window.save_song_data({"title": "S", "lyrics": "um\n\ndois"})
+    window.toggle_blackout()
+    window.project_text_descriptor_live(window.build_song_section_descriptor(window.songs[0], 1), 0)
+    window.toggle_blackout()
+    assert dark(window) == [True]
+
+
+def test_clearing_or_adding_a_part_keeps_the_blackout(live, images):
+    live.toggle_blackout()
+    live.clear_all_live()
+    assert dark(live) == [True, True]
+    live.load_panel_media(0, images[0], announce=False)
+    live.send_panel_to_live(0)
+    live.add_panel()
+    assert dark(live) == [True, True, True]
+    live.toggle_blackout()
+    assert dark(live) == [False, False, False]
+
+
 # --- VLC ------------------------------------------------------------------
 @pytest.fixture
 def vlc_widget(qapp, monkeypatch):

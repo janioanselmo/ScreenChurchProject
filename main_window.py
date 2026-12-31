@@ -149,7 +149,6 @@ class MainWindow(
         self.last_media_error_message = ""
         self.selected_panel_index = 0
         self.is_operation_mode = False
-        self.blackout_enabled = False
         self.song_text_case = "normal"
         self.song_default_background_type = "none"
         self.song_default_background_path = ""
@@ -1521,8 +1520,6 @@ class MainWindow(
         self.projection_window.set_panel_sizes(self.panel_sizes())
         mirrored = 0
         self.active_text_navigation = {}
-        self.blackout_enabled = False
-        self.update_blackout_button()
 
         for index in range(len(self.media_widgets)):
             if index >= len(self.projection_window.media_widgets):
@@ -1618,11 +1615,14 @@ class MainWindow(
         self.recent_media.append([])
         self.live_descriptors.append({"type": "empty"})
         self.live_linked.append(False)
+        dark = self.blackout_enabled
         panel_container = self.build_panel(index, media_widget)
         self.panel_containers.append(panel_container)
         self.panel_layout.addWidget(panel_container)
         self.projection_window.set_panel_count(len(self.media_widgets))
         self.projection_window.set_panel_sizes(self.panel_sizes())
+        if dark:  # The new part must not light up an output in blackout.
+            self.projection_window.media_widgets[index].set_blackout(True)
         self.update_panel_buttons()
         self.refresh_target_panel_combo()
         self.select_panel(index)
@@ -1935,7 +1935,11 @@ class MainWindow(
     def clear_live_panel(self, panel_index):
         if panel_index >= len(self.projection_window.media_widgets):
             return
-        self.projection_window.media_widgets[panel_index].clear_media()
+        target = self.projection_window.media_widgets[panel_index]
+        blackout = target.blackout_enabled
+        target.clear_media()
+        if blackout:
+            target.set_blackout(True)
         self.live_descriptors[panel_index] = {"type": "empty"}
         self.set_linked(panel_index, False)
         if self.active_text_navigation.get("panel_index") == panel_index:
@@ -2764,6 +2768,7 @@ class MainWindow(
             f"Partes: {len(self.media_widgets)} | "
             f"Usado: {total_width}×{max_height} | Destino: parte {self.target_panel_index() + 1}"
         )
+        self.update_blackout_button()
         self.update_send_buttons()
         self.live_status_text.setPlainText(self.live_status())
 
@@ -2847,14 +2852,19 @@ class MainWindow(
         self.left_tabs.setVisible(not self.is_operation_mode)
         self.request_save_session()
 
+    @property
+    def blackout_enabled(self):
+        """The whole output is dark. With any part visible, F8 darkens all of them."""
+        targets = self.projection_window.media_widgets
+        return bool(targets) and all(target.blackout_enabled for target in targets)
+
     def update_blackout_button(self):
         self.blackout_button.setText("↩ Mostrar" if self.blackout_enabled else "⚫ Blackout")
 
     def toggle_blackout(self, _checked=False):
-        self.blackout_enabled = not self.blackout_enabled
+        enabled = not self.blackout_enabled
         for widget in self.projection_window.media_widgets:
-            widget.set_blackout(self.blackout_enabled)
-        self.update_blackout_button()
+            widget.set_blackout(enabled)
         # Blackout only hides/shows the projection; it must not alter playback.
         self.request_save_session()
         self.update_global_status()
