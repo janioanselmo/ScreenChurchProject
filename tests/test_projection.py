@@ -278,6 +278,26 @@ def test_invalid_service_keeps_the_current_one(window, boxes, monkeypatch, tmp_p
     assert boxes[0][0] == "warning"
 
 
+@pytest.mark.parametrize("content", ["{", "[]", '{"type": "screen_church_service", "items": []}'])
+def test_invalid_session_keeps_the_current_one(window, boxes, monkeypatch, tmp_path, content):
+    path = tmp_path / "sessao.json"
+    monkeypatch.setattr(main_window.QFileDialog, "getOpenFileName", staticmethod(lambda *a: (str(path), "")))
+    window.service_items = [{"label": "x", "descriptor": text("a")}]
+    window.add_panel(panel_data={})
+    panels = len(window.media_widgets)
+    good = json.dumps({**window.session_data(), "panel_sizes": [[640, 480]]})
+
+    path.write_text(content, encoding="utf-8")
+    window.import_preset()
+    assert (len(window.service_items), len(window.media_widgets)) == (1, panels)
+    assert boxes[0][0] == "warning"
+
+    path.write_text(good, encoding="utf-8")
+    window.import_preset()
+    assert len(window.media_widgets) == 1
+    assert len(boxes) == 1
+
+
 def test_failed_save_keeps_the_previous_file(window, monkeypatch, tmp_path, boxes):
     path = tmp_path / "culto.json"
     monkeypatch.setattr(main_window.QFileDialog, "getSaveFileName", staticmethod(lambda *a: (str(path), "")))

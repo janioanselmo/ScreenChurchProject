@@ -2599,7 +2599,15 @@ class MainWindow(
         filename, _ = QFileDialog.getOpenFileName(self, "Importar sessão", "", f"Preset ScreenChurch (*{PRESET_FILE_EXTENSION} *.json)")
         if not filename:
             return
-        data = self.load_json_file(filename, default={})
+        data = self.load_json_file(filename)
+        if not isinstance(data, dict) or data.get("type") != "screen_church_session":
+            QMessageBox.warning(
+                self,
+                "Importar sessão",
+                f"{os.path.basename(filename)} não é uma sessão do ScreenChurch ou está danificado.\n\n"
+                "A sessão atual foi mantida.",
+            )
+            return
         self.apply_session_data(data)
         self.request_save_session()
 
