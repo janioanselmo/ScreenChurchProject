@@ -7,6 +7,18 @@ Formato: [Keep a Changelog](https://keepachangelog.com/), milestones v40 → v57
 
 ---
 
+## [1.4.1] — 2026-12-31 — Blackout e sessão / Blackout and session
+
+### 🇧🇷 PT-BR
+- **F8 depois de um slide mostrado no escuro**: volta a escurecer todas as partes. **Limpar** ou criar uma parte não acende mais o telão.
+- **Importar sessão**: se o arquivo escolhido não é uma sessão, a atual continua como estava.
+
+### 🇺🇸 English
+- **F8 after a slide shown in blackout**: darkens every part again. **Clear** or a new part no longer lights up the output.
+- **Importing a session**: if the chosen file is not a session, the current one stays as it was.
+
+---
+
 ## [1.4.0] — 2026-12-29 — Temas e molduras / Themes and frames
 
 ### 🇧🇷 PT-BR
